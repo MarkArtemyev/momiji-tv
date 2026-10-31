@@ -1,6 +1,6 @@
 # Testing and preview status
 
-Current versions: Home **0.4.0**, Browser **0.3.0**. This is a preview, not a claim of validated performance on every Android TV device.
+Current versions: Home **0.4.1**, Browser **0.3.1**. This is a preview, not a claim of validated performance on every Android TV device.
 
 ## Verified locally
 
@@ -51,6 +51,8 @@ They also check the native player's frame-rate choice:
 - an adaptive quality switch keeps a display rate that already fits;
 - the rate is measured from microsecond and 90 kHz MPEG-TS timestamps, ignoring dropped frames and seeks, and variable-rate video is left alone.
 
+The 13 checks also cover stream catalog rollover, signed-URL refresh, adaptive playlist ordering and position handoff only when durations match.
+
 They do not touch a display. Whether a vendor's firmware honours each setting still needs a real TV.
 
 ## Run the shield suite in Chromium
@@ -61,7 +63,7 @@ npx --prefix tests/web-shield playwright install chromium
 node tests/web-shield/run.js
 ```
 
-Run it after the core suite, which writes the real payloads the Kotlin core builds for some hosts. The suite installs exactly the document-start script the browser uses (AdGuard Scriptlets, ExtendedCss and `shield.js`) with a mock of the Kotlin bridge, and checks scriptlet timing, hiding (including iframes and strict CSP), HLS and `$jsonprune` rewriting for fetch and XHR players, popups, the AdGuard IMA stand-in, and that every scriptlet and raw JS rule in the bundled lists resolves and parses. Chromium is not Android WebView; WebView-specific behavior still needs a device.
+Run it after the core suite, which writes the real payloads the Kotlin core builds for some hosts. The suite installs exactly the document-start script the browser uses (AdGuard Scriptlets, ExtendedCss and `shield.js`) with a mock of the Kotlin bridge, and checks scriptlet timing, hiding (including iframes and strict CSP), HLS and `$jsonprune` rewriting for fetch and XHR players, popups, the AdGuard IMA stand-in, and that every scriptlet and raw JS rule in the bundled lists resolves and parses. A cross-origin video fixture also verifies timestamp handoff and expiry after its iframe is removed. Chromium is not Android WebView; WebView-specific behavior still needs a device.
 
 After changing the bundled lists or the engine, rebuild the compiled filters with `./momiji-browser/gradlew -p tests/network-core compileProtection`, and the vendored AdGuard libraries with `tools/vendor-adguard.mjs`.
 

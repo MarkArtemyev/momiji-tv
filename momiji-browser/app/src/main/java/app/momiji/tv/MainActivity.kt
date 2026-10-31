@@ -518,11 +518,19 @@ class MainActivity : Activity(), RemoteControl.Target {
         val streams = media.snapshot()
         if (streams.isEmpty()) { say(getString(R.string.no_stream)); return }
         fun play(stream: MediaCatalog.Stream) {
-            hideToolbar()
-            startActivity(Intent(this, PlayerActivity::class.java)
-                .putExtra("url", stream.url).putExtra("referer", stream.referer ?: web.url)
-                .putExtra("page",web.url).putExtra("title",titleOf(web.url ?: stream.url))
-                .putExtra("ua", web.settings.userAgentString))
+            val epoch = pageEpoch
+            val page = web.url
+            web.evaluateJavascript("window.__momijiPage ? window.__momijiPage.state().playback : null") { raw ->
+                if (!webAlive || !resumed || epoch != pageEpoch || page != web.url) return@evaluateJavascript
+                val playback = runCatching { JSONObject(raw) }.getOrNull()
+                hideToolbar()
+                startActivity(Intent(this, PlayerActivity::class.java)
+                    .putExtra("url", stream.url).putExtra("referer", stream.referer ?: page)
+                    .putExtra("page",page).putExtra("title",titleOf(page ?: stream.url))
+                    .putExtra("web_position", ((playback?.optDouble("position", -1.0) ?: -1.0) * 1000).toLong())
+                    .putExtra("web_duration", ((playback?.optDouble("duration", -1.0) ?: -1.0) * 1000).toLong())
+                    .putExtra("ua", web.settings.userAgentString))
+            }
         }
         if (streams.size == 1) play(streams[0])
         else AlertDialog.Builder(this).setTitle(R.string.choose_stream)
@@ -1131,6 +1139,13 @@ class MainActivity : Activity(), RemoteControl.Target {
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+            // SPA episode changes do not necessarily call onPageStarted.
+            if (documentUrl != url && Uri.parse(documentUrl).buildUpon().fragment(null).build() !=
+                Uri.parse(url).buildUpon().fragment(null).build()) {
+                media.clear()
+                documentUrl = url
+                pageEpoch++
+            }
             track(url)
         }
 

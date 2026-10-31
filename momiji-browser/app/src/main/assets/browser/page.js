@@ -112,17 +112,22 @@
     const now = performance.now();
     if (mediaState && !mediaDirty && now - mediaAt < 500) return mediaState;
     refreshMedia();
-    let playing = false, score = 0; const sources = [];
+    let playing = false, score = 0, playback = null; const sources = [];
     for (const v of mediaNodes) {
       if (!visible(v)) continue;
       const r = v.getBoundingClientRect();
       playing = playing || (!v.paused && !v.ended && v.readyState >= 2);
-      score = Math.max(score, (v.paused ? 0 : 1e8) + r.width * r.height);
+      const next = (v.paused ? 0 : 1e8) + r.width * r.height;
+      if (next > score) {
+        score = next;
+        playback = Number.isFinite(v.currentTime) && Number.isFinite(v.duration) && v.duration > 0
+          ? { position: v.currentTime, duration: v.duration } : null;
+      }
       const src = v.currentSrc || v.src;
       if (sources.length < 8 && /^https?:\/\//i.test(src)) sources.push(src);
     }
     mediaAt = now;
-    return mediaState = { id, playing, score, sources };
+    return mediaState = { id, playing, score, sources, playback };
   }
   function broadcast(data) {
     refreshMedia();
@@ -133,12 +138,13 @@
   function state() {
     broadcast({ type: 'poll' });
     const own = report(), now = Date.now();
-    let playing = own.playing, sources = own.sources.slice();
+    let playing = own.playing, sources = own.sources.slice(), score = own.score, playback = own.playback;
     for (const [key, f] of frames) {
       if (now - f.at > 4500) { frames.delete(key); continue; }
       playing = playing || f.playing; sources.push(...f.sources);
+      if (f.score > score) { score = f.score; playback = f.playback; }
     }
-    return { playing, hasMedia: mediaNodes.length > 0 || frameNodes.length > 0, sources: [...new Set(sources)].slice(0, 12) };
+    return { playing, hasMedia: mediaNodes.length > 0 || frameNodes.length > 0, sources: [...new Set(sources)].slice(0, 12), playback };
   }
   function media(action) {
     const own = report(), now = Date.now();
@@ -176,7 +182,11 @@
     const d = e.data; if (!d || d.__momiji !== true) return;
     if (d.type === 'report' && e.source !== window && typeof d.id === 'string') {
       if (frames.size < 32 || frames.has(d.id)) frames.set(d.id, { source: e.source, at: Date.now(), playing: d.playing === true,
-        score: Math.max(0, Math.min(2e8, Number(d.score) || 0)), sources: Array.isArray(d.sources) ? d.sources.filter(s => typeof s === 'string' && s.length < 8192 && /^https?:\/\//i.test(s)).slice(0, 8) : [] });
+        score: Math.max(0, Math.min(2e8, Number(d.score) || 0)), playback: d.playback &&
+          Number.isFinite(d.playback.position) && Number.isFinite(d.playback.duration) &&
+          d.playback.position >= 0 && d.playback.duration > 0 && d.playback.duration < 604800
+          ? { position: d.playback.position, duration: d.playback.duration } : null,
+        sources: Array.isArray(d.sources) ? d.sources.filter(s => typeof s === 'string' && s.length < 8192 && /^https?:\/\//i.test(s)).slice(0, 8) : [] });
     } else if (e.source === parent && window !== top) {
       if (d.type === 'poll') {
         const message = { __momiji: true, type: 'report', ...report() };

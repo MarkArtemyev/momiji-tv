@@ -8,7 +8,8 @@ kotlin {
     sourceSets.main {
         // Only the pure planning logic; the Android probe, tuner and frame-rate glue are compiled with the apps.
         kotlin.srcDirs("../../momiji-home/app/src/main/java", "../../momiji-browser/app/src/main/java", "src/main/kotlin")
-        kotlin.include("app/momiji/home/display/ScreenPlan.kt", "app/momiji/tv/FrameRatePlan.kt", "*.kt")
+        kotlin.include("app/momiji/home/display/ScreenPlan.kt", "app/momiji/tv/FrameRatePlan.kt",
+            "app/momiji/tv/MediaCatalog.kt", "app/momiji/tv/PlaybackHandoff.kt", "*.kt")
     }
 }
 

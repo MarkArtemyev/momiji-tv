@@ -62,6 +62,12 @@ const pages = {
             video: ytInitialPlayerResponse.videoDetails.videoId };
         </script></body></html>`,
     '/frame': `<!doctype html><html><body><div class="frame-ad" id="fad">frame ad</div></body></html>`,
+    '/playback': `<!doctype html><html><body><iframe style="width:640px;height:400px" src="http://frame.test:PORT/playback-frame"></iframe></body></html>`,
+    '/playback-frame': `<!doctype html><html><body><video style="width:640px;height:360px"></video><script>
+        const v = document.querySelector('video');
+        for (const [name, value] of Object.entries({currentTime:560.25,duration:1487.2,paused:false,readyState:4}))
+            Object.defineProperty(v, name, {get:()=>value, configurable:true});
+        </script></body></html>`,
     '/strict': `<!doctype html><html><head></head><body><div class="ad-banner" id="static-ad">ad</div>
         <script nonce="n1" src="/strict.js"></script></body></html>`,
     '/strict.js': `window.adsEnabled = true; window.results = { adsEnabled: window.adsEnabled };`,
@@ -280,6 +286,21 @@ async function main() {
     await test('no_page_errors_from_the_shield', async () => {
         check(errors.length === 0, errors.join('\n'));
         check(shield.length < 900 * 1024, 'shield size ' + shield.length);
+    });
+
+    await test('playback_handoff_reads_the_visible_cross_origin_video', async () => {
+        const playback = await browser.newContext();
+        await playback.addInitScript(fs.readFileSync(path.join(assets, '../browser/page.js'), 'utf8'));
+        const p = await playback.newPage();
+        await p.goto(base('site.test') + '/playback');
+        await p.evaluate(() => window.__momijiPage.state());
+        await p.waitForFunction(() => window.__momijiPage.state().playback?.position === 560.25);
+        const state = await p.evaluate(() => window.__momijiPage.state());
+        check(state.playback.duration === 1487.2 && state.playing, JSON.stringify(state));
+        // A destroyed or navigated iframe must not keep supplying the previous episode's timestamp.
+        await p.evaluate(() => document.querySelector('iframe').remove());
+        await p.waitForFunction(() => window.__momijiPage.state().playback === null, null, { timeout: 7000 });
+        await playback.close();
     });
 
     await browser.close();

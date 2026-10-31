@@ -138,8 +138,11 @@ object AdBlock {
     }
     fun clearCaches() { synchronized(flagCache) { flagCache.clear() } }
 
-    private fun content(request: FilterRequest,kind: ContentKind): List<String> =
-        ((FilterRepository.advanced?.content(request,kind) ?: emptyList())+(FilterRepository.custom?.content(request,kind) ?: emptyList())).distinct()
+    private fun content(request: FilterRequest,kind: ContentKind): List<String> {
+        if (pageFlags(request.documentUrl) and (PageFlags.DOCUMENT or PageFlags.CONTENT) != 0) return emptyList()
+        return ((FilterRepository.advanced?.content(request,kind) ?: emptyList())+
+            (FilterRepository.custom?.content(request,kind) ?: emptyList())).distinct()
+    }
 
     fun jsonPrune(url: String,page: String): List<String> = content(FilterRequest(url,page,ResourceType.XMLHTTPREQUEST),ContentKind.JSONPRUNE)
     fun hasJsonPrune(page: String)=FilterRepository.advanced?.hasContentFor(page,ContentKind.JSONPRUNE)==true || FilterRepository.custom?.hasContentFor(page,ContentKind.JSONPRUNE)==true
@@ -147,6 +150,7 @@ object AdBlock {
 
     /** HLS media playlist without its ad segments (cue markers, `$hls` rules, blocked hosts), or null to keep it. */
     fun prunePlaylist(text: String,url: String,page: String): String? {
+        if (pageFlags(page) and (PageFlags.DOCUMENT or PageFlags.CONTENT) != 0) return null
         val rules=content(FilterRequest(url,page,ResourceType.XMLHTTPREQUEST),ContentKind.HLS).mapNotNull(HlsPruner::rule)
         return HlsPruner.prune(text,url,rules) { segment -> verdict(FilterRequest(segment,page,ResourceType.MEDIA)).blocked }?.text
     }

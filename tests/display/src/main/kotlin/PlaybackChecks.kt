@@ -1,0 +1,45 @@
+import app.momiji.tv.MediaCatalog
+import app.momiji.tv.PlaybackHandoff
+
+fun playbackChecks(test: (String, () -> Unit) -> Unit) {
+    test("new_episode_survives_full_stream_catalog") {
+        val catalog = MediaCatalog()
+        repeat(40) { catalog.capture("https://cdn.example/old/$it/master.m3u8") }
+        val current = "https://cdn.example/current/master.m3u8?signature=new"
+        catalog.capture(current)
+        catalog.capture("https://cdn.example/current/index-f1-v1-a1.m3u8")
+        check(catalog.snapshot().first().url == current)
+        check(catalog.snapshot().size <= 12)
+    }
+    test("refreshed_signature_replaces_old_stream_without_stripping_query") {
+        val catalog = MediaCatalog()
+        val url = "https://cdn.example/episode/master.m3u8"
+        catalog.capture("$url?token=old")
+        catalog.capture("$url?token=new", mapOf("referer" to "https://player.example/episode"))
+        check(catalog.snapshot().single().url == "$url?token=new")
+        check(catalog.snapshot().single().referer == "https://player.example/episode")
+    }
+    test("current_adaptive_playlist_precedes_quality_variant_and_previous_episode") {
+        val catalog = MediaCatalog()
+        catalog.capture("https://cdn.example/previous/master.m3u8")
+        catalog.capture("https://cdn.example/current/master.m3u8")
+        catalog.capture("https://cdn.example/current/index-f3-v1-a1.m3u8")
+        check(catalog.snapshot().first().url == "https://cdn.example/current/master.m3u8")
+        catalog.clear()
+        check(catalog.snapshot().isEmpty())
+    }
+    test("segments_and_invalid_sources_do_not_replace_playable_streams") {
+        val catalog = MediaCatalog()
+        listOf("blob:https://player.example/123", "https://cdn.example/seg-1.ts", "file:///movie.mp4",
+            "https://bad host/master.m3u8", "https://cdn.example/" + "x".repeat(8193)).forEach { catalog.capture(it) }
+        check(catalog.snapshot().isEmpty())
+    }
+    test("browser_timestamp_only_applies_to_matching_episode_duration") {
+        check(PlaybackHandoff.position(560_000, 1_487_200, 1_487_180) == 560_000L)
+        check(PlaybackHandoff.position(0, 1_487_200, 1_487_180) == 0L)
+        check(PlaybackHandoff.position(10_000, 30_000, 1_487_200) == null)
+        check(PlaybackHandoff.position(-1, 1_487_200, 1_487_200) == null)
+        check(PlaybackHandoff.position(1_487_200, 1_487_200, 1_487_200) == null)
+        check(PlaybackHandoff.position(560_000, 1_487_200, -1) == null)
+    }
+}

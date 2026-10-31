@@ -26,8 +26,8 @@ A customizable Android TV home screen and a remote-friendly browser, built aroun
 
 | Component | What it does | Version |
 | --- | --- | --- |
-| **Momiji Home** | Native launcher with profiles, categories, custom artwork and local watch history | **0.4.0** |
-| **Momiji Browser** | WebView browser with remote navigation, filtering and a Media3 video player | **0.3.0** |
+| **Momiji Home** | Native launcher with profiles, categories, custom artwork and local watch history | **0.4.1** |
+| **Momiji Browser** | WebView browser with remote navigation, filtering and a Media3 video player | **0.3.1** |
 | **Network core** | Shared filtering, TCP/SOCKS5 routing and optional encrypted DNS | Shared source |
 
 Both apps can run independently. Install the pair to share network settings and resume native playback from Home. Companion access requires matching APK signatures.

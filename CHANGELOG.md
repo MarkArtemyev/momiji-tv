@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## Preview 0.4.1 — Home 0.4.1 / Browser 0.3.1
+
+### Native playback handoff
+
+- Newly discovered streams replace old entries even after the catalog fills up. Refreshed signed URLs replace expired copies; adaptive master playlists appear before quality variants in the same stream family.
+- The browser passes the visible video's position to the native player, including cross-origin embedded players. A duration check keeps an advert's timestamp from being applied to the episode.
+- SPA page changes clear the previous page's stream choices.
+- Response rewriting leaves cross-origin cookie decisions and redirects to WebView; full site exceptions also disable response and playlist rewriting.
 
 ### Screen and Mini-LED
 

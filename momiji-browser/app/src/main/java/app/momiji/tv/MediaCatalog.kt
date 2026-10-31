@@ -1,16 +1,18 @@
 package app.momiji.tv
 
-import android.net.Uri
+import java.net.URI
 
 /** Keeps only streams seen in this page, never video segments or signed URLs on disk. */
 class MediaCatalog {
     data class Stream(val url: String, val referer: String?, val label: String)
-    private val streams = LinkedHashMap<String, Stream>()
+    private data class Entry(val stream: Stream, val pathKey: String, val family: String, val rank: Int, val seen: Long)
+    private val streams = LinkedHashMap<String, Entry>()
+    private var sequence = 0L
 
     @Synchronized fun clear() = streams.clear()
 
     @Synchronized fun capture(url: String, headers: Map<String, String> = emptyMap(), direct: Boolean = false) {
-        val uri = Uri.parse(url)
+        val uri = runCatching { URI(url) }.getOrNull() ?: return
         if (url.length > 8192 || uri.scheme !in setOf("https", "http") || uri.host.isNullOrBlank()) return
         val path = uri.path.orEmpty().lowercase()
         val kind = when {
@@ -21,13 +23,26 @@ class MediaCatalog {
             direct -> "Видео"
             else -> return
         }
-        if (streams.size >= 12 && url !in streams) return
         val referer = headers.entries.firstOrNull { it.key.equals("Referer", true) }?.value
         val old = streams[url]
-        streams[url] = Stream(url, referer ?: old?.referer, "$kind · ${uri.host} · ${uri.lastPathSegment.orEmpty().take(48)}")
+        val name = path.substringAfterLast('/')
+        val rank = when {
+            kind == "DASH" || kind == "HLS" && (name.contains("master") || name.contains("multivariant")) -> 0
+            kind == "HLS" && Regex("(?:index|playlist)[-_]f\\d.*").matches(name) -> 2
+            else -> 1
+        }
+        val pathKey = "${uri.scheme}://${uri.rawAuthority}${uri.rawPath}"
+        val family = pathKey.substringBeforeLast('/')
+        // A refreshed signature supersedes the old URL, but the new query stays intact.
+        streams.entries.removeAll { it.value.pathKey == pathKey }
+        val label = if (rank == 0) "$kind · Автокачество · ${uri.host}" else "$kind · ${uri.host} · ${uri.path.orEmpty().substringAfterLast('/').take(48)}"
+        streams[url] = Entry(Stream(url, referer ?: old?.stream?.referer, label), pathKey, family, rank, ++sequence)
+        while (streams.size > 32) streams.remove(streams.keys.first())
     }
 
-    @Synchronized fun snapshot(): List<Stream> = streams.values.sortedBy {
-        if (Uri.parse(it.url).path.orEmpty().lowercase().endsWith(".m3u8")) 0 else 1
+    @Synchronized fun snapshot(): List<Stream> {
+        val latest = streams.values.groupBy { it.family }.mapValues { (_, entries) -> entries.maxOf { it.seen } }
+        return streams.values.sortedWith(compareByDescending<Entry> { latest[it.family] ?: 0 }
+            .thenBy { it.rank }.thenByDescending { it.seen }).take(12).map { it.stream }
     }
 }

@@ -55,6 +55,7 @@ class PlayerActivity : Activity(), RemoteControl.Target {
     private var errorShown = false
     private var foreground = false
     private var seekOnReady = true
+    private var handoffPending = true
     private var preparedAt = 0L
     private var firstFrameMs = -1L
     private var bandwidthEstimate = 0L
@@ -74,6 +75,7 @@ class PlayerActivity : Activity(), RemoteControl.Target {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        handoffPending = state?.getBoolean("handoff_pending", true) ?: true
         val uri = Uri.parse(intent.getStringExtra("url").orEmpty())
         if (uri.scheme !in setOf("https", "http") || uri.host.isNullOrBlank()) { finish(); return }
         val page = intent.getStringExtra("page")
@@ -197,8 +199,13 @@ class PlayerActivity : Activity(), RemoteControl.Target {
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (playbackState == Player.STATE_READY && seekOnReady) {
                             seekOnReady = false
+                            if (handoffPending) {
+                                PlaybackHandoff.position(intent.getLongExtra("web_position", -1),
+                                    intent.getLongExtra("web_duration", -1), p.duration)?.let { position = it }
+                                handoffPending = false
+                            }
                             if (!p.isCurrentMediaItemLive && p.isCurrentMediaItemSeekable &&
-                                position > 0 && p.duration > position + 30_000) p.seekTo(position)
+                                position > 0 && p.duration > position) p.seekTo(position)
                         }
                         if (playbackState == Player.STATE_ENDED) {
                             progressStore?.clear(); homeHistory.save(historySession,p.currentPosition,p.duration,ended=true)
@@ -261,6 +268,7 @@ class PlayerActivity : Activity(), RemoteControl.Target {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putLong("position", if (seekOnReady) position else player?.currentPosition ?: position)
         outState.putBoolean("playing", if (foreground) player?.playWhenReady ?: resumePlayback else resumePlayback)
+        outState.putBoolean("handoff_pending", handoffPending)
         outState.putString("playback_scope",playbackScope)
         outState.putString("captured_profile",capturedProfile)
         outState.putString("captured_page",capturedPage)

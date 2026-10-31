@@ -105,5 +105,6 @@ fun main() {
         check(measure((0 until 120).map { t += 20_000 + random.nextInt(40_000); t }) == null)
     }
 
+    playbackChecks { name, action -> test(name, action) }
     println("DISPLAY_PASSED=$passed")
 }
