@@ -2,7 +2,6 @@ package app.momiji.tv
 
 import android.content.Context
 import app.momiji.net.CosmeticRules
-import app.momiji.net.PublicSuffixes
 
 /** Page-side rules (hiding, extended CSS, styles, scriptlets, JS) served to the shield; see [CosmeticRules]. */
 object Cosmetic {
@@ -15,10 +14,7 @@ object Cosmetic {
         FilterRepository.start(context)
     }
 
-    fun compile(lists: List<String>): String = CosmeticRules.compile(lists.asSequence().flatMap { it.lineSequence() })
-
-    fun installCompiled(text: String, custom: List<String>, suffixes: PublicSuffixes) {
-        val fresh = CosmeticRules(text, custom, suffixes)
+    internal fun install(fresh: CosmeticRules) {
         synchronized(pages) { rules = fresh; pages.clear() }
     }
 

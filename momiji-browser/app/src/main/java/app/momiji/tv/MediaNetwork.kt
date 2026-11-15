@@ -24,7 +24,9 @@ object MediaNetwork {
         private set
 
     @SuppressLint("NewApi") // HttpEngine also ships on Android 12+ through SDK extension 7.
-    fun httpFactory(context: Context, userAgent: String?, referer: String?): HttpDataSource.Factory {
+    fun httpFactory(
+        context: Context, userAgent: String?, referer: String?, page: String?, stream: String
+    ): HttpDataSource.Factory {
         AdBlock.init(context)
         val headers = referer?.takeIf {
             val uri = Uri.parse(it)
@@ -32,9 +34,17 @@ object MediaNetwork {
         }?.let { mapOf("Referer" to it) } ?: emptyMap()
 
         NetworkRoute.configure(ProtectionPreferences(context).config())
+        val credentialOrigin = MediaOrigin.https(page)?.takeIf { it == MediaOrigin.https(stream) }
+        if (credentialOrigin != null) {
+            val scopedReferer = referer?.takeIf { MediaOrigin.https(it) == credentialOrigin }
+            activeStack = if (NetworkRoute.config().active) "Локальный прокси · HTTP" else "HTTP"
+            val source = ProxyMediaDataSource.Factory(credentialOrigin, scopedReferer)
+                .setDefaultRequestProperties(mapOf("User-Agent" to (userAgent ?: "Momiji")))
+            return FilteringMediaFactory(context, source, referer)
+        }
         if(NetworkRoute.config().active) {
             activeStack="Локальный прокси · ${if(NetworkRoute.nativeConfig().mode=="OFF") "HTTPS DNS" else NetworkRoute.nativeConfig().mode}"
-            return FilteringMediaFactory(context,ProxyMediaDataSource.Factory(context.applicationContext).setDefaultRequestProperties(headers+mapOf("User-Agent" to (userAgent ?: "Momiji"))),referer)
+            return FilteringMediaFactory(context,ProxyMediaDataSource.Factory().setDefaultRequestProperties(headers+mapOf("User-Agent" to (userAgent ?: "Momiji"))),referer)
         }
 
         val supportsEngine = Build.VERSION.SDK_INT >= 34 ||

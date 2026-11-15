@@ -40,14 +40,16 @@ object DisplayProbe {
             wideColor = display.isWideColorGamut,
             hdrScreen = activity.resources.configuration.isScreenHdr,
             allmSupported = Build.VERSION.SDK_INT >= 30 && display.isMinimalPostProcessingSupported,
-            settings = SystemSettings(
-                matchFrameRate = secure(activity, ScreenPlan.KEY_MATCH),
-                hdrFormatsAuto = global(activity, ScreenPlan.KEY_HDR_AUTO),
-                allm = secure(activity, ScreenPlan.KEY_ALLM),
-            ),
+            settings = settings(activity),
             canWriteSettings = canWriteSettings(activity),
         )
     }
+
+    internal fun settings(context: Context) = SystemSettings(
+        matchFrameRate = secure(context, ScreenPlan.KEY_MATCH),
+        hdrFormatsAuto = global(context, ScreenPlan.KEY_HDR_AUTO),
+        allm = secure(context, ScreenPlan.KEY_ALLM),
+    )
 
     fun canWriteSettings(context: Context) =
         context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED

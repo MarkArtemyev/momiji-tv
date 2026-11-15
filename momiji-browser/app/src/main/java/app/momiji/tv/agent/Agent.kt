@@ -10,35 +10,30 @@ class Agent(private val service: AgentService, prefs: AgentPrefs) {
     private val gemini = Gemini(prefs)
     private val memory = ArrayDeque<Pair<String, String>>()
 
-    // Every new command or cancel moves the generation on, so a run that is still
-    // queued behind the current one is dropped instead of starting late.
     private val generation = AtomicInteger()
-    private var ticket = 0
-    private val cancelled get() = generation.get() != ticket
 
-    /** Stops the current command and any command still waiting for the worker. */
-    fun cancel() {
-        generation.incrementAndGet()
-    }
-
-    /** Cancels older commands and returns the ticket to pass to [run]. */
     fun next(): Int = generation.incrementAndGet()
 
+    fun isCurrent(ticket: Int): Boolean = generation.get() == ticket
+
     fun run(command: String, ticket: Int) {
-        this.ticket = ticket
-        if (cancelled) return
         try {
-            loop(command)
+            checkCurrent(ticket)
+            loop(command, ticket)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
         } catch (e: ApiException) {
-            if (!cancelled) service.finish(e.explain())
-        } catch (e: InterruptedException) {
-            if (!cancelled) service.finish("")
-        } catch (e: Exception) {
-            if (!cancelled) service.finish("Что-то сломалось: ${e.message}")
+            service.finish(e.explain(), ticket)
+        } catch (_: Exception) {
+            service.finish("Не удалось выполнить команду.", ticket)
         }
     }
 
-    private fun loop(command: String) {
+    private fun checkCurrent(ticket: Int) {
+        if (!isCurrent(ticket) || Thread.currentThread().isInterrupted) throw InterruptedException()
+    }
+
+    private fun loop(command: String, ticket: Int) {
         val apps = service.launchableApps()
         val system = SYSTEM
             .replace("{device}", "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
@@ -55,27 +50,28 @@ class Agent(private val service: AgentService, prefs: AgentPrefs) {
         var idle = 0
 
         repeat(MAX_STEPS) {
-            if (cancelled) return
-            service.status("Думаю…")
+            checkCurrent(ticket)
+            service.status("Думаю…", ticket)
             val reply = gemini.ask(system, contents)
-            if (cancelled) return
+            checkCurrent(ticket)
             contents.put(JSONObject().put("role", "model").put("parts", JSONArray().put(text(reply.toString()))))
 
             val actions = reply.optJSONArray("actions") ?: JSONArray()
             val results = mutableListOf<String>()
             var slow = false
             for (i in 0 until actions.length()) {
-                if (cancelled) return
+                checkCurrent(ticket)
                 val action = actions.getJSONObject(i)
                 val label = describe(action, apps)
-                service.status("→ $label")
+                service.status("→ $label", ticket)
                 results += "$label: ${service.perform(action)}"
                 if (action.optString("type") in SLOW) slow = true
             }
 
+            checkCurrent(ticket)
             if (reply.optBoolean("done")) {
                 val say = reply.optString("say").trim()
-                service.finish(say)
+                service.finish(say, ticket)
                 memory.addLast(command to say)
                 while (memory.size > 3) memory.removeFirst()
                 return
@@ -83,7 +79,7 @@ class Agent(private val service: AgentService, prefs: AgentPrefs) {
 
             idle = if (actions.length() == 0) idle + 1 else 0
             if (idle >= 2) {
-                service.finish("Не понял, что делать дальше.")
+                service.finish("Не понял, что делать дальше.", ticket)
                 return
             }
             Thread.sleep(if (slow) 2500 else 900)
@@ -94,7 +90,7 @@ class Agent(private val service: AgentService, prefs: AgentPrefs) {
                 .put(screen())
             contents.put(JSONObject().put("role", "user").put("parts", next))
         }
-        service.finish("Не получилось, остановился.")
+        service.finish("Не получилось, остановился.", ticket)
     }
 
     private fun screen(): JSONObject {

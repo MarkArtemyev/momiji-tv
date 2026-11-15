@@ -1,13 +1,23 @@
 package app.momiji.tv.agent
 
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
 
 class ApiException(
     val status: Int,
@@ -30,6 +40,7 @@ class ApiException(
                 head + tail
             }
             status == 0 -> "Нет связи с Gemini."
+            status in 200..299 -> message ?: "Gemini не вернул ответ."
             else -> "Gemini ответил ошибкой $status."
         }
     }
@@ -41,7 +52,6 @@ class ApiException(
 
 class Gemini(private val prefs: AgentPrefs) {
 
-    @Volatile
     private var thinkingOk = true
     private val slow = HashMap<String, Long>()
 
@@ -51,6 +61,7 @@ class Gemini(private val prefs: AgentPrefs) {
         var reset: Long? = null
         var daily = false
         chain.forEachIndexed { i, model ->
+            if (Thread.currentThread().isInterrupted) throw InterruptedException()
             val now = System.currentTimeMillis()
             val limited = prefs.limitedUntil(model)
             if (limited > now) {
@@ -59,9 +70,9 @@ class Gemini(private val prefs: AgentPrefs) {
                 return@forEachIndexed
             }
             if ((slow[model] ?: 0L) > now) return@forEachIndexed
-            val timeout = if (i == 0 && chain.size > 1) PRIMARY_TIMEOUT else 90_000
+            val client = if (i == 0 && chain.size > 1) PRIMARY_CLIENT else CLIENT
             try {
-                return request(model, system, contents, timeout)
+                return request(model, system, contents, client)
             } catch (e: ApiException) {
                 last = e
                 when {
@@ -81,7 +92,7 @@ class Gemini(private val prefs: AgentPrefs) {
         throw error
     }
 
-    private fun request(model: String, system: String, contents: JSONArray, timeout: Int): JSONObject {
+    private fun request(model: String, system: String, contents: JSONArray, client: OkHttpClient): JSONObject {
         while (true) {
             val config = JSONObject()
                 .put("responseMimeType", "application/json")
@@ -93,7 +104,8 @@ class Gemini(private val prefs: AgentPrefs) {
                 .put("contents", contents)
                 .put("generationConfig", config)
             try {
-                return parse(post("/models/$model:generateContent", body, timeout))
+                val json = post(model, body, client)
+                return parse(json)
             } catch (e: ApiException) {
                 if (thinking != null && e.status == 400 && e.message.orEmpty().contains("think", ignoreCase = true)) {
                     thinkingOk = false
@@ -104,25 +116,51 @@ class Gemini(private val prefs: AgentPrefs) {
         }
     }
 
-    private fun post(path: String, body: JSONObject, timeout: Int): JSONObject {
-        val conn = URL(API + path).openConnection() as HttpURLConnection
-        try {
-            conn.requestMethod = "POST"
-            conn.doOutput = true
-            conn.connectTimeout = 15_000
-            conn.readTimeout = timeout
-            conn.setRequestProperty("Content-Type", "application/json")
-            conn.setRequestProperty("x-goog-api-key", prefs.key)
-            conn.outputStream.use { it.write(body.toString().toByteArray()) }
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) throw error(code, text)
-            return JSONObject(text)
-        } catch (e: IOException) {
-            throw ApiException(0, e.message ?: "нет связи")
-        } finally {
-            conn.disconnect()
+    private fun post(model: String, body: JSONObject, client: OkHttpClient): JSONObject {
+        val url = API.newBuilder().addPathSegment("$model:generateContent").build()
+        val request = Request.Builder().url(url)
+            .header("x-goog-api-key", prefs.key)
+            .post(body.toString().toRequestBody(JSON))
+            .build()
+        val call = client.newCall(request)
+        val result = CompletableFuture<String>()
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                result.completeExceptionally(ApiException(0, "нет связи"))
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                try {
+                    response.use {
+                        val source = it.body?.source()
+                        if (source != null && source.request(MAX_RESPONSE_BYTES + 1)) {
+                            throw ApiException(it.code, "Ответ Gemini слишком большой.")
+                        }
+                        val text = source?.readUtf8().orEmpty()
+                        if (!it.isSuccessful) throw error(it.code, text)
+                        result.complete(text)
+                    }
+                } catch (e: ApiException) {
+                    result.completeExceptionally(e)
+                } catch (_: IOException) {
+                    result.completeExceptionally(ApiException(0, "нет связи"))
+                } catch (_: IllegalStateException) {
+                    result.completeExceptionally(ApiException(200, "Gemini вернул некорректный ответ."))
+                }
+            }
+        })
+        val text = try {
+            result.get()
+        } catch (e: InterruptedException) {
+            call.cancel()
+            throw e
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
+        }
+        return try {
+            JSONObject(text)
+        } catch (_: JSONException) {
+            throw ApiException(200, "Gemini вернул некорректный ответ.")
         }
     }
 
@@ -135,7 +173,7 @@ class Gemini(private val prefs: AgentPrefs) {
             val detail = details.getJSONObject(i)
             val kind = detail.optString("@type")
             if (kind.endsWith("RetryInfo")) {
-                retry = Regex("^([\\d.]+)s").find(detail.optString("retryDelay"))?.groupValues?.get(1)?.toDouble()?.toLong()
+                retry = RETRY_DELAY.find(detail.optString("retryDelay"))?.groupValues?.get(1)?.toDoubleOrNull()?.toLong()
             } else if (kind.endsWith("QuotaFailure")) {
                 val violations = detail.optJSONArray("violations") ?: JSONArray()
                 for (j in 0 until violations.length()) {
@@ -149,32 +187,41 @@ class Gemini(private val prefs: AgentPrefs) {
     }
 
     private fun parse(data: JSONObject): JSONObject {
-        val candidates = data.optJSONArray("candidates")
-        if (candidates == null || candidates.length() == 0) throw ApiException(200, "модель не ответила")
-        val parts = candidates.getJSONObject(0).optJSONObject("content")?.optJSONArray("parts") ?: JSONArray()
+        val candidate = data.optJSONArray("candidates")?.optJSONObject(0)
+        val parts = candidate?.optJSONObject("content")?.optJSONArray("parts") ?: JSONArray()
         val text = StringBuilder()
         for (i in 0 until parts.length()) {
-            val part = parts.getJSONObject(i)
+            val part = parts.optJSONObject(i) ?: continue
             if (!part.optBoolean("thought")) text.append(part.optString("text"))
         }
         val clean = text.toString().trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+        if (clean.isEmpty()) throw ApiException(200, "Gemini не вернул ответ.")
         return try {
             JSONObject(clean)
-        } catch (e: Exception) {
-            throw ApiException(200, "модель ответила не JSON")
+        } catch (_: JSONException) {
+            throw ApiException(200, "Gemini вернул ответ в неожиданном формате.")
         }
     }
 
     private fun thinkingConfig(model: String, level: String): JSONObject? = when {
         level == "off" -> null
-        Regex("gemini-[3-9]").containsMatchIn(model) -> JSONObject().put("thinkingLevel", level)
+        THINKING_LEVEL.containsMatchIn(model) -> JSONObject().put("thinkingLevel", level)
         model.startsWith("gemini-2.5") -> JSONObject().put("thinkingBudget", if (level == "high") 8192 else 1024)
         else -> null
     }
 
     private companion object {
-        const val API = "https://generativelanguage.googleapis.com/v1beta"
-        const val PRIMARY_TIMEOUT = 12_000
+        const val MAX_RESPONSE_BYTES = 2L * 1024 * 1024
+        val API = "https://generativelanguage.googleapis.com/v1beta/models".toHttpUrl()
+        val JSON = "application/json".toMediaType()
+        val RETRY_DELAY = Regex("^([\\d.]+)s")
+        val THINKING_LEVEL = Regex("gemini-[3-9]")
+        val CLIENT = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(90, TimeUnit.SECONDS)
+            .followRedirects(false)
+            .build()
+        val PRIMARY_CLIENT = CLIENT.newBuilder().readTimeout(12, TimeUnit.SECONDS).build()
 
         const val SCHEMA = """{
   "type": "OBJECT",

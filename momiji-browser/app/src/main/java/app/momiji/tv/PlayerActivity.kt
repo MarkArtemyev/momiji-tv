@@ -20,6 +20,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
@@ -31,6 +32,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.analytics.PlaybackStatsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommands
 import androidx.media3.ui.PlayerView
 
 /** Optional native playback for discoverable HTTP media; the web player remains the fallback. */
@@ -50,6 +53,7 @@ class PlayerActivity : Activity(), RemoteControl.Target {
     private var capturedPage: String? = null
     private var started=false
     private var player: ExoPlayer? = null
+    private var mediaSession: MediaSession? = null
     private var position = 0L
     private var resumePlayback = true
     private var errorShown = false
@@ -171,9 +175,9 @@ class PlayerActivity : Activity(), RemoteControl.Target {
         firstFrameMs = -1L
         bandwidthEstimate = 0L
         stats = PlaybackStatsListener(false, null)
-        val http = MediaNetwork.httpFactory(this, intent.getStringExtra("ua"), intent.getStringExtra("referer"))
-        // Cookies and authorization are deliberately not copied to an entire adaptive stream:
-        // its playlists and segments can live on different hosts. Authenticated/DRM video uses WebView.
+        val stream = intent.getStringExtra("url") ?: return
+        val http = MediaNetwork.httpFactory(this, intent.getStringExtra("ua"), intent.getStringExtra("referer"),
+            intent.getStringExtra("page"), stream)
         val load = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 50_000, 1_000, 2_500)
             .setTargetBufferBytes(32 * 1024 * 1024)
@@ -215,7 +219,13 @@ class PlayerActivity : Activity(), RemoteControl.Target {
                         showPlayerError()
                     }
                 })
-                p.setMediaItem(MediaItem.fromUri(intent.getStringExtra("url")!!))
+                p.setMediaItem(MediaItem.Builder().setUri(stream)
+                    .setMediaMetadata(MediaMetadata.Builder().setTitle(intent.getStringExtra("title")?.take(200)).build())
+                    .build())
+                mediaSession = MediaSession.Builder(this, p)
+                    .setId("native-player-" + System.identityHashCode(this))
+                    .setCallback(PlaybackSessionCallback)
+                    .build()
                 preparedAt = SystemClock.elapsedRealtime()
                 p.prepare()
                 p.playWhenReady = resumePlayback
@@ -251,14 +261,32 @@ class PlayerActivity : Activity(), RemoteControl.Target {
         started=false
         optionsDialog?.dismiss()
         optionsDialog = null
+        releasePlayer()
+        super.onStop()
+    }
+
+    private fun releasePlayer() {
         if (::view.isInitialized) {
             view.keepScreenOn = false
             view.player = null
         }
         if (::frameRate.isInitialized) frameRate.detach()
+        mediaSession?.release()
+        mediaSession = null
         player?.release()
         player = null
-        super.onStop()
+    }
+
+    private object PlaybackSessionCallback : MediaSession.Callback {
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+            if (!controller.isTrusted) return MediaSession.ConnectionResult.reject()
+            val commands = Player.Commands.Builder().addAll(
+                Player.COMMAND_PLAY_PAUSE, Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+                Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD,
+                Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_TIMELINE, Player.COMMAND_GET_METADATA
+            ).build()
+            return MediaSession.ConnectionResult.accept(SessionCommands.EMPTY, commands)
+        }
     }
     override fun onDestroy() {
         if (::homeHistory.isInitialized) homeHistory.close()
@@ -316,8 +344,18 @@ class PlayerActivity : Activity(), RemoteControl.Target {
         if (!foreground || isFinishing || errorShown) return
         errorShown = true
         showDialog(AlertDialog.Builder(this).setTitle(R.string.player_error_title).setMessage(R.string.player_error)
-            .setPositiveButton(R.string.player_return) { _, _ -> finish() }
+            .setPositiveButton(R.string.player_retry) { _, _ -> retryPlayback() }
+            .setNegativeButton(R.string.player_return) { _, _ -> finish() }
             .setOnCancelListener { finish() }.create())
+    }
+
+    private fun retryPlayback() {
+        val current = player ?: return
+        if (!foreground || isFinishing) return
+        if (!seekOnReady) position = current.currentPosition.coerceAtLeast(0)
+        resumePlayback = frameRate.cancelHold() || current.playWhenReady
+        releasePlayer()
+        startPlayer()
     }
 
     private fun showDialog(dialog: AlertDialog) {

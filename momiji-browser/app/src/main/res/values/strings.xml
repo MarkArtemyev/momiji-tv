@@ -27,6 +27,10 @@
     <string name="no_downloads">Скачивать файлы я пока не умею</string>
     <string name="no_voice">Голосовой ввод недоступен</string>
     <string name="no_app">Нечем открыть эту ссылку</string>
+    <string name="navigation_blocked">Фильтр заблокировал переход на %1$s</string>
+    <string name="drm_permission_title">Защищённое воспроизведение</string>
+    <string name="drm_permission_message">%1$s запрашивает доступ к идентификатору защищённых медиа на странице %2$s. Это разрешение нужно для воспроизведения видео или музыки с DRM.</string>
+    <string name="drm_permission_allow">Разрешить</string>
     <string name="popup_blocked">Заблокировал всплывающую рекламу</string>
     <string name="popup_title">Новое окно</string>
     <string name="popup_ask">Сайт пытается открыть %1$s в новом окне. Это часто реклама. Открыть вместо текущей страницы?</string>
@@ -44,6 +48,7 @@
     <string name="no_stream">Прямой видеопоток пока не найден. Запусти видео на сайте.</string>
     <string name="player_error_title">Поток не открылся</string>
     <string name="player_error">Поток может требовать авторизацию, защиту DRM или поддержку со стороны сайта. Продолжи просмотр в веб-плеере.</string>
+    <string name="player_retry">Повторить</string>
     <string name="player_return">Вернуться к сайту</string>
     <string name="remote_title">Пульт с ПК</string>
     <string name="remote_pair">1. Подключи ПК к той же локальной сети.\n2. Открой в браузере ПК:\n%1$s\n\n3. Введи код: %2$s\n\nКод действует 5 минут. Пульт управляет только Momiji и отключается через 30 секунд после выхода из приложения.</string>
@@ -59,8 +64,8 @@
     <string name="agent_subtitle">Зови Gemini кнопкой на пульте и говори, что сделать с телевизором.</string>
     <string name="agent_service_on">✓ Служба включена</string>
     <string name="agent_service_off">✗ Служба выключена: нажми «Включить службу», найди Momiji · пульт ИИ и включи</string>
-    <string name="agent_key_set">✓ Ключ Gemini задан (…%1$s)</string>
-    <string name="agent_key_missing">✗ Ключа Gemini нет: смотри ниже, как его вставить</string>
+    <string name="agent_key_set">✓ Ключ Gemini задан</string>
+    <string name="agent_key_missing">✗ Добавь ключ в настройках Gemini</string>
     <string name="agent_button_set">✓ Кнопка вызова: %1$s</string>
     <string name="agent_button_missing">✗ Кнопка вызова не выбрана</string>
     <string name="agent_button_learning">● Нажми на пульте кнопку, которой будешь звать помощника</string>
@@ -68,7 +73,12 @@
     <string name="agent_btn_button">Выбрать кнопку</string>
     <string name="agent_btn_voice">Сказать команду</string>
     <string name="agent_btn_test">Проверить</string>
-    <string name="agent_key_hint">Ключ и модель задаются с телефона или компьютера: открой %1$s, введи код %2$s и вставь ключ. Страница работает, пока открыт этот экран.</string>
-    <string name="agent_key_hint_offline">Телевизор не в сети, ключ сейчас не задать.</string>
+    <string name="agent_btn_settings">Настройки Gemini</string>
+    <string name="agent_edit_key">Ключ Gemini API</string>
+    <string name="agent_edit_existing_key">Пустое поле сохраняет текущий ключ</string>
+    <string name="agent_edit_model">Модель</string>
+    <string name="agent_edit_fallback">Запасные модели через запятую</string>
+    <string name="agent_edit_thinking">Глубина рассуждений</string>
+    <string name="agent_save_settings">Сохранить</string>
     <string name="agent_model_info">Модель %1$s · запасные: %2$s · думает: %3$s</string>
 </resources>

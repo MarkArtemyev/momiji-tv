@@ -63,8 +63,16 @@ class NetworkSettingsActivity: Activity() {
             choose("Режим подключения",names,modes.indexOf(config.mode)) { prefs.setConfig(config.copy(mode=modes[it])); render() }
         }
         val dns=arrayOf("SYSTEM","CLOUDFLARE","GOOGLE"); val dnsNames=arrayOf("Системный","Cloudflare · HTTPS","Google · HTTPS")
-        button("DNS · ${dnsNames[dns.indexOf(config.dns)]}") {
-            choose("Кому отправлять DNS-запросы",dnsNames,dns.indexOf(config.dns)) { prefs.setConfig(config.copy(dns=dns[it])); render() }
+        if (config.mode=="SOCKS5") {
+            button("DNS · через SOCKS5") {
+                AlertDialog.Builder(this).setTitle("DNS в режиме SOCKS5")
+                    .setMessage("Названия сайтов разрешает SOCKS5-прокси. Сохранённый выбор DNS применяется в остальных режимах.")
+                    .setPositiveButton("Понятно",null).show()
+            }
+        } else {
+            button("DNS · ${dnsNames[dns.indexOf(config.dns)]}") {
+                choose("Кому отправлять DNS-запросы",dnsNames,dns.indexOf(config.dns)) { prefs.setConfig(config.copy(dns=dns[it])); render() }
+            }
         }
         button("Адрес SOCKS5 · ${config.socksHost}:${config.socksPort}") { edit("Прокси ByeDPI / SOCKS5","Сначала запусти свой прокси. Например: 127.0.0.1:1080","${config.socksHost}:${config.socksPort}",300) {
             val uri=Uri.parse("socks://"+it.trim()); require(uri.host!=null && uri.userInfo==null && uri.path.isNullOrEmpty() && uri.query==null && uri.fragment==null && uri.port in 1..65535) { "Нужны адрес и порт, например 127.0.0.1:1080" }

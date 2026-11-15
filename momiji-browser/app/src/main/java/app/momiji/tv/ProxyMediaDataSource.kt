@@ -1,7 +1,7 @@
 package app.momiji.tv
 
-import android.content.Context
 import android.net.Uri
+import android.webkit.CookieManager
 import androidx.media3.common.C
 import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSpec
@@ -11,13 +11,20 @@ import java.io.*
 import java.net.*
 import java.util.zip.GZIPInputStream
 
-/** Used only for an explicitly selected local bypass. Normal playback keeps HttpEngine/HTTP3. */
+/** HTTP with explicit redirect handling for local routing and scoped playback credentials. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-class ProxyMediaDataSource(private val context: Context,private val defaults: Map<String,String>) : BaseDataSource(true),HttpDataSource {
-    class Factory(private val context: Context): HttpDataSource.Factory {
+class ProxyMediaDataSource(
+    private val defaults: Map<String,String>,
+    private val credentialOrigin: MediaOrigin?,
+    private val scopedReferer: String?
+) : BaseDataSource(true),HttpDataSource {
+    class Factory(
+        private val credentialOrigin: MediaOrigin? = null,
+        private val scopedReferer: String? = null
+    ) : HttpDataSource.Factory {
         private var properties=emptyMap<String,String>()
         override fun setDefaultRequestProperties(defaultRequestProperties: Map<String,String>): Factory { properties=defaultRequestProperties.toMap(); return this }
-        override fun createDataSource(): HttpDataSource=ProxyMediaDataSource(context,properties)
+        override fun createDataSource(): HttpDataSource = ProxyMediaDataSource(properties, credentialOrigin, scopedReferer)
     }
     private val properties=HashMap<String,String>()
     private var connection: HttpURLConnection?=null
@@ -43,7 +50,14 @@ class ProxyMediaDataSource(private val context: Context,private val defaults: Ma
                 require(url.protocol in setOf("http","https") && url.userInfo==null)
                 val conn=NetworkRoute.open(url); connection=conn
                 conn.connectTimeout=12000; conn.readTimeout=20000; conn.instanceFollowRedirects=false; conn.requestMethod=method
-                headers.forEach { (key,value) -> conn.setRequestProperty(key,value) }
+                headers.forEach { (key,value) ->
+                    if (credentialOrigin == null || !isSensitiveHeader(key)) conn.setRequestProperty(key,value)
+                }
+                if (credentialOrigin != null && MediaOrigin.https(url.toString()) == credentialOrigin) {
+                    scopedReferer?.let { conn.setRequestProperty("Referer", it) }
+                    CookieManager.getInstance().getCookie(url.toString())?.takeIf { it.isNotBlank() }
+                        ?.let { conn.setRequestProperty("Cookie", it) }
+                }
                 conn.setRequestProperty("Accept-Encoding","identity")
                 if(dataSpec.position!=0L || dataSpec.length!=C.LENGTH_UNSET.toLong()) conn.setRequestProperty("Range","bytes=${dataSpec.position}-"+
                     if(dataSpec.length==C.LENGTH_UNSET.toLong()) "" else (dataSpec.position+dataSpec.length-1).toString())
@@ -59,8 +73,12 @@ class ProxyMediaDataSource(private val context: Context,private val defaults: Ma
                     conn.disconnect(); connection=null; url=next
                 } else {
                     if(code==416 && conn.getHeaderField("Content-Range")?.substringAfter("*/","")?.toLongOrNull()==dataSpec.position) {
-                        resolved=Uri.parse(url.toString()); stream=ByteArrayInputStream(ByteArray(0)); remaining=0
-                        transferStarted(dataSpec); started=true; return 0
+                        resolved = Uri.parse(url.toString())
+                        stream = ByteArrayInputStream(ByteArray(0))
+                        remaining = 0L
+                        transferStarted(dataSpec)
+                        started = true
+                        return 0L
                     }
                     if(code !in 200..299) throw IOException("HTTP $code")
                     if(code==206) {
@@ -72,16 +90,28 @@ class ProxyMediaDataSource(private val context: Context,private val defaults: Ma
                     stream=if(compressed) GZIPInputStream(conn.inputStream) else conn.inputStream
                     val skip=if(code==200) dataSpec.position else 0L
                     remaining=if(dataSpec.length!=C.LENGTH_UNSET.toLong()) dataSpec.length else if(compressed || conn.contentLengthLong<0) C.LENGTH_UNSET.toLong() else (conn.contentLengthLong-skip).coerceAtLeast(0)
-                    transferStarted(dataSpec); started=true
-                    var left=skip; val buffer=ByteArray(16384)
-                    while(left>0) { if(Thread.currentThread().isInterrupted) throw InterruptedIOException()
-                        val n=stream!!.read(buffer,0,minOf(left,buffer.size.toLong()).toInt()); if(n<0) throw EOFException(); left-=n; bytesTransferred(n) }
+                    transferStarted(dataSpec)
+                    started = true
+                    var left = skip
+                    if (left > 0) {
+                        val buffer = ByteArray(16384)
+                        while (left > 0) {
+                            if (Thread.currentThread().isInterrupted) throw InterruptedIOException()
+                            val n = stream!!.read(buffer, 0, minOf(left, buffer.size.toLong()).toInt())
+                            if (n < 0) throw EOFException()
+                            left -= n
+                            bytesTransferred(n)
+                        }
+                    }
                     return remaining
                 }
             }
             throw IOException("Too many redirects")
         } catch(error: Exception) { close(); throw if(error is IOException) error else IOException(error) }
     }
+    private fun isSensitiveHeader(name: String) = name.equals("Authorization", true) ||
+        name.equals("Cookie", true) || name.equals("Referer", true)
+
     override fun read(buffer: ByteArray,offset: Int,length: Int): Int {
         if(length==0) return 0
         if(remaining==0L) return C.RESULT_END_OF_INPUT

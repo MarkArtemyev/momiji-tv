@@ -13,7 +13,7 @@ History records the source page. If a user opens a direct signed media URL, that
 - Filter updates contact the fixed AdGuard sources listed in the bundled manifests.
 - Optional DoH sends DNS queries to the selected Cloudflare or Google endpoint.
 - Optional SOCKS5 routes eligible Momiji requests through the proxy configured by the user.
-- The optional Gemini voice remote uses the user's API key and sends commands and the screen/context needed for its operation to Google's service. It is separate from ordinary browsing and Home operation.
+- The optional Gemini voice remote uses the API key entered on the TV. It sends the key, commands and screen context over HTTPS to Google's service. It is separate from ordinary browsing and Home operation.
 
 The project does not require a central Momiji account or a bundled remote analytics service. Websites and optional third-party services have their own privacy policies. TCP splitting keeps TLS end to end and does not hide the device's public IP.
 

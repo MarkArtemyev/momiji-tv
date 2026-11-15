@@ -22,9 +22,13 @@ import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.Locale
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import kotlin.math.roundToInt
 
 class AgentService : AccessibilityService() {
@@ -37,6 +41,7 @@ class AgentService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "agent").apply { isDaemon = true } }
     private val shots = Executors.newSingleThreadExecutor()
+    private var commandTask: Future<*>? = null
     private var apps: Map<String, String> = emptyMap()
     private var appsAt = 0L
 
@@ -54,7 +59,9 @@ class AgentService : AccessibilityService() {
     override fun onDestroy() {
         instance = null
         // The system may destroy the service before onServiceConnected ever ran.
-        if (::agent.isInitialized) agent.cancel()
+        if (::agent.isInitialized) cancelCommand()
+        worker.shutdownNow()
+        shots.shutdown()
         tts?.shutdown()
         if (::overlay.isInitialized) overlay.remove()
         super.onDestroy()
@@ -62,7 +69,12 @@ class AgentService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {}
 
-    override fun onInterrupt() {}
+    override fun onInterrupt() {
+        if (!::agent.isInitialized) return
+        cancelCommand()
+        tts?.stop()
+        overlay.remove()
+    }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
@@ -81,7 +93,7 @@ class AgentService : AccessibilityService() {
     }
 
     fun listen() {
-        agent.cancel()
+        val ticket = cancelCommand()
         tts?.stop()
         if (prefs.key.isBlank()) {
             overlay.show("Сначала задай ключ Gemini: Momiji › Пульт ИИ", 6000)
@@ -89,11 +101,13 @@ class AgentService : AccessibilityService() {
         }
         overlay.show("Слушаю…")
         val intent = Intent(this, VoiceActivity::class.java)
+            .putExtra(VoiceActivity.COMMAND_TICKET, ticket)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
         startActivity(intent)
     }
 
-    fun onSpeech(text: String?) {
+    fun onSpeech(ticket: Int, text: String?) {
+        if (!agent.isCurrent(ticket)) return
         if (text.isNullOrBlank()) {
             overlay.remove()
             return
@@ -102,21 +116,30 @@ class AgentService : AccessibilityService() {
     }
 
     fun command(text: String) {
+        val ticket = cancelCommand()
+        tts?.stop()
         if (prefs.key.isBlank()) {
             overlay.show("Сначала задай ключ Gemini: Momiji › Пульт ИИ", 6000)
             return
         }
-        val ticket = agent.next()
         overlay.show("» $text")
-        worker.execute { agent.run(text, ticket) }
+        commandTask = worker.submit { agent.run(text, ticket) }
     }
 
-    fun status(text: String) {
-        main.post { overlay.show(text) }
+    private fun cancelCommand(): Int {
+        val ticket = agent.next()
+        commandTask?.cancel(true)
+        commandTask = null
+        return ticket
     }
 
-    fun finish(say: String) {
+    fun status(text: String, ticket: Int) {
+        main.post { if (agent.isCurrent(ticket)) overlay.show(text) }
+    }
+
+    fun finish(say: String, ticket: Int) {
         main.post {
+            if (!agent.isCurrent(ticket)) return@post
             if (say.isBlank()) {
                 overlay.remove()
             } else {
@@ -145,37 +168,71 @@ class AgentService : AccessibilityService() {
 
     fun screenshot(): String? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
-        runOnMain { overlay.setHidden(true) }
-        Thread.sleep(120)
-        val latch = CountDownLatch(1)
-        var bitmap: Bitmap? = null
-        takeScreenshot(Display.DEFAULT_DISPLAY, shots, object : TakeScreenshotCallback {
-            override fun onSuccess(result: ScreenshotResult) {
-                val buffer = result.hardwareBuffer
-                val hardware = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
-                bitmap = hardware?.copy(Bitmap.Config.ARGB_8888, false)
-                hardware?.recycle()
-                buffer.close()
-                latch.countDown()
-            }
-
-            override fun onFailure(errorCode: Int) {
-                latch.countDown()
-            }
-        })
-        latch.await(5, TimeUnit.SECONDS)
-        runOnMain { overlay.setHidden(false) }
-        val full = bitmap ?: return null
-        // Keep the screen's proportions and free each frame at once: a run takes up to 12
-        // screenshots, and on low-RAM TVs they must not wait for the GC.
+        val frame = CompletableFuture<Bitmap?>()
+        var captured: Bitmap? = null
+        try {
+            runOnMain { overlay.setHidden(true) }
+            Thread.sleep(120)
+            requestFrame(frame)
+            captured = frame.get(5, TimeUnit.SECONDS)
+        } catch (_: TimeoutException) {
+            return null
+        } finally {
+            if (captured == null && !frame.cancel(false)) frame.getNow(null)?.recycle()
+            main.post { overlay.setHidden(false) }
+        }
+        val full = captured ?: return null
+        if (Thread.currentThread().isInterrupted) {
+            full.recycle()
+            throw InterruptedException()
+        }
+        // Keep the screen's proportions and free each frame before requesting another.
         val scale = minOf(1f, SHOT_SIZE / maxOf(full.width, full.height))
         val small = Bitmap.createScaledBitmap(full, (full.width * scale).roundToInt().coerceAtLeast(1),
             (full.height * scale).roundToInt().coerceAtLeast(1), true)
         if (small !== full) full.recycle()
-        val out = ByteArrayOutputStream()
-        small.compress(Bitmap.CompressFormat.JPEG, 80, out)
-        small.recycle()
-        return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        try {
+            val out = ByteArrayOutputStream()
+            small.compress(Bitmap.CompressFormat.JPEG, 80, out)
+            return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        } finally {
+            small.recycle()
+        }
+    }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
+    private fun requestFrame(frame: CompletableFuture<Bitmap?>) {
+        takeScreenshot(Display.DEFAULT_DISPLAY, { callback ->
+            try {
+                shots.execute(callback)
+            } catch (_: RejectedExecutionException) {
+                // The service may have closed its executor while a frame was pending.
+                callback.run()
+            }
+        }, object : TakeScreenshotCallback {
+            override fun onSuccess(result: ScreenshotResult) {
+                val buffer = result.hardwareBuffer
+                val copy = try {
+                    if (frame.isDone) return
+                    Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)?.let { hardware ->
+                        try {
+                            hardware.copy(Bitmap.Config.ARGB_8888, false)
+                        } finally {
+                            hardware.recycle()
+                        }
+                    }
+                } catch (_: RuntimeException) {
+                    null
+                } finally {
+                    buffer.close()
+                }
+                if (!frame.complete(copy)) copy?.recycle()
+            }
+
+            override fun onFailure(errorCode: Int) {
+                frame.complete(null)
+            }
+        })
     }
 
     fun perform(a: JSONObject): String = try {
@@ -208,6 +265,7 @@ class AgentService : AccessibilityService() {
         }
         repeat(a.optInt("count", 1).coerceIn(1, 25)) {
             for (name in names) {
+                if (Thread.currentThread().isInterrupted) throw InterruptedException()
                 press(name)
                 Thread.sleep(140)
             }
@@ -291,6 +349,7 @@ class AgentService : AccessibilityService() {
         val root = rootInActiveWindow ?: return "экран недоступен"
         val field = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }
             ?: return "нет активного поля ввода"
+        if (field.isPassword) return "поле для пароля доступно для ручного ввода"
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
         if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return "поле не принимает текст"
         if (submit && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) field.performAction(AccessibilityAction.ACTION_IME_ENTER.id)

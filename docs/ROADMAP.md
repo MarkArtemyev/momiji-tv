@@ -9,9 +9,9 @@
 ## Browser and playback
 
 - Website compatibility profiles for filtering, input mode and playback behavior.
-- Better authenticated-stream support with host-scoped headers.
+- Broader authenticated-stream support for providers with cross-origin authorization.
 - More complete tab, download and recovery workflows.
-- Broader safe filter semantics and streaming update compilation with measured memory limits.
+- Broader safe filter semantics and memory measurements for streaming filter updates on low-end TVs.
 
 ## Home and personalization
 
@@ -22,7 +22,7 @@
 
 ## Distribution
 
-- Persistent production signing and a documented upgrade channel.
+- In-app update notifications and a tested migration from the development-signed preview.
 - More reproducible Android integration fixtures and additional device coverage.
 - English interface localization and translated user-facing documentation.
 

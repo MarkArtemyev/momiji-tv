@@ -1,11 +1,9 @@
 package app.momiji.home
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Context
 import android.content.Intent
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -14,14 +12,22 @@ import android.provider.Settings
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import android.widget.Toast
 
 /** Google TV keeps its own launcher on HOME regardless of the preferred home, so HOME is taken over here. */
 class HomeKeyService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
-    private val prefs by lazy { getSharedPreferences("home_keys", MODE_PRIVATE) }
+    private val prefs by lazy { homePreferences(this) }
     private var longPress = false
     private var lastPackage = ""
+    private var interceptPress = false
+    private var fallbackForPress: Intent? = null
+    private var launchInFlight = false
+    private val startupDeadline = Runnable {
+        launchInFlight = false
+        if (redirectPaused() && (lastPackage == packageName || lastPackage.isEmpty())) {
+            systemHomeIntent(this)?.let { launch(this, it) }
+        }
+    }
     private val queue = ArrayDeque<StopJob>()
     private var job: StopJob? = null
 
@@ -30,63 +36,42 @@ class HomeKeyService : AccessibilityService() {
         var started = 0L
     }
 
-    private val vpnCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) { main.post { vpnAvailable(network) } }
-    }
-
-    private val resetAfterVpn = Runnable {
-        val foreground = rootInActiveWindow?.packageName?.toString() ?: lastPackage
-        val touched = prefs.getStringSet(KEY_TOUCHED, emptySet()).orEmpty()
-        val stale = touched.filter { it != foreground }
-        if (stale.isEmpty()) return@Runnable
-        prefs.edit().putStringSet(KEY_TOUCHED, touched - stale.toSet()).apply()
-        Toast.makeText(this, "VPN сменился, сбрасываю YouTube", Toast.LENGTH_SHORT).show()
-        stale.forEach { stop(it, null) }
-    }
-
     override fun onServiceConnected() {
         instance = this
-        if (rootInActiveWindow?.packageName == GOOGLE_HOME) openHome()
-        val request = NetworkRequest.Builder()
-            .addTransportType(NetworkCapabilities.TRANSPORT_VPN)
-            .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-            .build()
-        runCatching { getSystemService(ConnectivityManager::class.java).registerNetworkCallback(request, vpnCallback) }
     }
 
     override fun onDestroy() {
         if (instance === this) instance = null
-        runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(vpnCallback) }
         main.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 
-    // The system rebinds this service when the VPN reconnects, so the last network id lives in prefs, not in fields.
-    private fun vpnAvailable(network: Network) {
-        val id = network.toString()
-        val previous = prefs.getString(KEY_VPN, null)
-        if (id == previous) return
-        prefs.edit().putString(KEY_VPN, id).apply()
-        if (previous == null) return
-        main.removeCallbacks(resetAfterVpn)
-        main.postDelayed(resetAfterVpn, 3000)
-    }
-
-    private fun touch(pkg: String) {
-        val touched = prefs.getStringSet(KEY_TOUCHED, emptySet()).orEmpty()
-        if (pkg !in touched) prefs.edit().putStringSet(KEY_TOUCHED, touched + pkg).apply()
-    }
+    private fun redirectPaused(): Boolean =
+        prefs.getBoolean(START_PENDING, false) || prefs.getBoolean(SYSTEM_HOME, false)
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode != KeyEvent.KEYCODE_HOME) return false
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            val bypass = !launchInFlight && redirectPaused()
+            fallbackForPress = if (bypass) systemHomeIntent(this) else null
+            interceptPress = !bypass || fallbackForPress != null
+            longPress = false
+        }
+        if (!interceptPress) return false
         when (event.action) {
-            KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0) {
-                longPress = false
-            } else if (!longPress && event.eventTime - event.downTime >= LONG_PRESS_MS) {
+            KeyEvent.ACTION_DOWN -> if (!longPress && event.repeatCount > 0 &&
+                event.eventTime - event.downTime >= LONG_PRESS_MS) {
                 longPress = true
                 performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
             }
-            KeyEvent.ACTION_UP -> if (!longPress && !event.isCanceled) openHome()
+            KeyEvent.ACTION_UP -> {
+                if (!longPress && !event.isCanceled) {
+                    val fallback = fallbackForPress
+                    if (fallback != null) launch(this, fallback) else openHome()
+                }
+                interceptPress = false
+                fallbackForPress = null
+            }
         }
         return true
     }
@@ -95,18 +80,28 @@ class HomeKeyService : AccessibilityService() {
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
         if (pkg in TRANSIENT) return
-        if (pkg in RESET_ON_VPN) touch(pkg)
         val entering = pkg == GOOGLE_HOME && lastPackage != GOOGLE_HOME
         lastPackage = pkg
-        if (entering && job == null && SystemClock.uptimeMillis() > allowGoogleUntil &&
-            event.className?.toString().orEmpty().endsWith(".home.HomeActivity")) openHome()
+        if (entering && job == null && event.className?.toString().orEmpty().endsWith(".home.HomeActivity")) {
+            openHome()
+        }
     }
 
     private fun openHome() {
+        if (redirectPaused()) return
+        // Save before launching: Android can restart this service after a crash in HomeActivity.
+        if (!prefs.edit().putBoolean(START_PENDING, true).commit()) return
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
             .setClass(this, HomeActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-        try { startActivity(intent) } catch (_: Exception) { }
+        launchInFlight = launch(this, intent)
+        if (launchInFlight) main.postDelayed(startupDeadline, STARTUP_TIMEOUT_MS)
+        else systemHomeIntent(this)?.let { launch(this, it) }
+    }
+
+    private fun clearStartupDeadline() {
+        launchInFlight = false
+        main.removeCallbacks(startupDeadline)
     }
 
     fun restart(pkg: String) {
@@ -171,19 +166,53 @@ class HomeKeyService : AccessibilityService() {
     override fun onInterrupt() {}
 
     companion object {
-        const val GOOGLE_HOME = "com.google.android.apps.tv.launcherx"
+        private const val GOOGLE_HOME = "com.google.android.apps.tv.launcherx"
         private const val SETTINGS = "com.android.tv.settings"
         private const val LONG_PRESS_MS = 500L
-        private const val KEY_VPN = "vpn_network"
-        private const val KEY_TOUCHED = "reset_on_vpn"
+        private const val STARTUP_TIMEOUT_MS = 8_000L
+        private const val START_PENDING = "home_start_pending"
+        private const val SYSTEM_HOME = "system_home_selected"
         private val TRANSIENT = setOf("com.android.systemui", "android")
-        private val RESET_ON_VPN = setOf("com.google.android.youtube.tv", "com.google.android.youtube.tvmusic")
         private val STOP_LABELS = setOf("Остановить", "Принудительно остановить", "Force stop")
         private val OK_LABELS = setOf("ОК", "OK", "Ок")
 
-        @Volatile var allowGoogleUntil = 0L
         @Volatile var instance: HomeKeyService? = null
+            private set
 
-        fun allowGoogleHome() { allowGoogleUntil = SystemClock.uptimeMillis() + 5000 }
+        private fun homePreferences(context: Context) =
+            context.getSharedPreferences("home_keys", Context.MODE_PRIVATE)
+
+        internal fun homeReady(context: Context) {
+            val prefs = homePreferences(context)
+            if (prefs.contains(START_PENDING) || prefs.contains(SYSTEM_HOME)) {
+                prefs.edit().remove(START_PENDING).remove(SYSTEM_HOME).apply()
+            }
+            instance?.clearStartupDeadline()
+        }
+
+        internal fun openSystemHome(context: Context): Boolean {
+            val intent = systemHomeIntent(context) ?: return false
+            val prefs = homePreferences(context)
+            val wasPaused = prefs.getBoolean(SYSTEM_HOME, false)
+            if (!prefs.edit().putBoolean(SYSTEM_HOME, true).commit()) return false
+            if (launch(context, intent)) return true
+            if (!wasPaused) prefs.edit().remove(SYSTEM_HOME).apply()
+            return false
+        }
+
+        private fun systemHomeIntent(context: Context): Intent? {
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            val launchers = context.packageManager.queryIntentActivities(
+                intent, PackageManager.MATCH_DEFAULT_ONLY or PackageManager.MATCH_SYSTEM_ONLY,
+            ).mapNotNull { it.activityInfo }
+                .filter { it.exported && it.packageName != context.packageName }
+            val launcher = launchers.firstOrNull { it.packageName == GOOGLE_HOME }
+                ?: launchers.firstOrNull() ?: return null
+            return intent.setClassName(launcher.packageName, launcher.name)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        }
+
+        private fun launch(context: Context, intent: Intent): Boolean =
+            runCatching { context.startActivity(intent) }.isSuccess
     }
 }

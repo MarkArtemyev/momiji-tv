@@ -117,6 +117,7 @@ class HomeActivity : Activity() {
     private var loading = true
     private var feedsLoading = true
     private var active = false
+    private var leavingForSystemHome = false
     private var loadVersion = 0
     private var renderVersion = 0
     private var savedScroll = 0
@@ -124,6 +125,9 @@ class HomeActivity : Activity() {
     private var clock: TextView? = null
     private val white = Color.rgb(248, 245, 239)
     private val muted = Color.rgb(191, 195, 201)
+    private val confirmHomeReady = Runnable {
+        if (active && hasWindowFocus()) HomeKeyService.homeReady(this)
+    }
     private val minuteTick = object : Runnable {
         override fun run() {
             clock?.text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
@@ -191,6 +195,7 @@ class HomeActivity : Activity() {
         super.onResume()
         app.momiji.home.media.HomeNetwork.invalidate()
         active = true
+        leavingForSystemHome = false
         artwork.resume()
         backdrop.setWallpaper(store.wallpaperUri)
         backdrop.setMode(store.performanceMode)
@@ -199,13 +204,23 @@ class HomeActivity : Activity() {
         minuteTick.run()
         refresh()
         syncAmbient()
+        if (hasWindowFocus()) scheduleHomeReady()
     }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         syncAmbient()
+        if (hasFocus && active) scheduleHomeReady() else main.removeCallbacks(confirmHomeReady)
     }
+
+    private fun scheduleHomeReady() {
+        main.removeCallbacks(confirmHomeReady)
+        if (!leavingForSystemHome) main.postDelayed(confirmHomeReady, 1_500)
+    }
+
     override fun onPause() {
         active = false
+        main.removeCallbacks(confirmHomeReady)
         if (::ambient.isInitialized) ambient.setRunning(false)
         super.onPause()
     }
@@ -221,7 +236,10 @@ class HomeActivity : Activity() {
             savedFocusTag = null
             restoreFocusPending=false
             categoryFilter=null; gridPage=0
-            if (active) render(false)
+            if (active) {
+                render(false)
+                if (hasWindowFocus()) scheduleHomeReady()
+            }
         }
     }
 
@@ -818,7 +836,7 @@ class HomeActivity : Activity() {
             "Производительность · ${modeLabel(store.performanceMode)}",
             "Анимации · ${if (store.animationsEnabled) "включены" else "выключены"}",
             "Выбрать свои обои", "Вернуть фон Momiji", "Скрытые приложения",
-            "Карточки сервисов", "Медиапульт и уведомления", "Настройки Android", "Открыть Google TV", "О Momiji Home", "Состояние устройства", "Атмосферные эффекты", "Сеть и защита Momiji"
+            "Карточки сервисов", "Медиапульт и уведомления", "Настройки Android", "Открыть системный лаунчер", "О Momiji Home", "Состояние устройства", "Атмосферные эффекты", "Сеть и защита Momiji"
         )
         AlertDialog.Builder(this).setTitle("Настроить свой экран").setItems(labels) { _, which ->
             when (which) {
@@ -835,7 +853,14 @@ class HomeActivity : Activity() {
                 10 -> requestTvCards()
                 11 -> launchIntent(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                 12 -> launchIntent(Intent(Settings.ACTION_SETTINGS))
-                13 -> { HomeKeyService.allowGoogleHome(); openPackage(HomeKeyService.GOOGLE_HOME) }
+                13 -> {
+                    main.removeCallbacks(confirmHomeReady)
+                    leavingForSystemHome = HomeKeyService.openSystemHome(this)
+                    if (!leavingForSystemHome) {
+                        if (hasWindowFocus()) scheduleHomeReady()
+                        toast("Системный лаунчер недоступен")
+                    }
+                }
                 14 -> AlertDialog.Builder(this).setTitle("Momiji Home ${BuildConfig.VERSION_NAME}")
                     .setMessage("Твой главный экран: категории, оформление карточек, профили, избранное, раздельный просмотр в нативном плеере Momiji Browser 0.2.2+, доступные карточки сервисов и медиапульт.\n\nУдерживай OK на приложении для настройки. Поиск: кнопка Search или Ctrl+F. Меню: кнопка Menu. При запуске игры фоновые загрузки и оформление Momiji останавливаются.\n\nЛокальные профили Momiji не переключают аккаунты других сервисов.")
                     .setPositiveButton("Хорошо", null).show()
@@ -858,7 +883,10 @@ class HomeActivity : Activity() {
         val facts = runCatching { DisplayProbe.facts(this) }.getOrNull() ?: run { toast("Система не отдала данные экрана"); return }
         val preset = store.screenPreset
         val pending = ScreenPlan.changes(preset, facts)
+        val restorePending = preset == Preset.SYSTEM && ScreenTuner.needsRestore(this)
         val system = when {
+            restorePending -> if (facts.canWriteSettings) "Восстановить прежние настройки экрана"
+                else "Восстановить прежние настройки экрана · нужен доступ по ADB"
             preset == Preset.SYSTEM -> "Настройки экрана для всех приложений · не меняются"
             !facts.canWriteSettings -> "Настройки экрана для всех приложений · нужен доступ по ADB"
             pending.isEmpty() -> "Настройки экрана для всех приложений · применены"
@@ -871,7 +899,9 @@ class HomeActivity : Activity() {
                 1 -> AlertDialog.Builder(this).setTitle("Что умеет экран").setMessage(ScreenPlan.report(facts)).setPositiveButton("Готово", null).show()
                 2 -> AlertDialog.Builder(this).setTitle(preset.title).setMessage(ScreenPlan.advice(preset, facts))
                     .setPositiveButton("Открыть настройки") { _, _ -> openDisplaySettings() }.setNegativeButton("Закрыть", null).show()
-                3 -> if (facts.canWriteSettings) applySystemScreen(preset, facts) else if (preset != Preset.SYSTEM) showScreenAccess()
+                3 -> if (restorePending || preset != Preset.SYSTEM) {
+                    if (facts.canWriteSettings) applySystemScreen(preset, facts) else showScreenAccess()
+                }
                 4 -> openDisplaySettings()
             }
         }.setNegativeButton("Закрыть", null).show()
@@ -888,6 +918,7 @@ class HomeActivity : Activity() {
             syncAmbient()
             when {
                 facts.canWriteSettings -> applySystemScreen(preset, facts)
+                preset == Preset.SYSTEM && ScreenTuner.needsRestore(this) -> showScreenAccess()
                 ScreenPlan.changes(preset, facts).isNotEmpty() -> showScreenAccess()
                 else -> toast("Пресет «${preset.title}» включён")
             }
@@ -900,9 +931,16 @@ class HomeActivity : Activity() {
             main.post {
                 if (isDestroyed) return@post
                 val text = buildString {
-                    append(if (preset == Preset.SYSTEM) "Вернул прежние настройки экрана." else "Пресет «${preset.title}» включён.")
+                    append(when {
+                        preset != Preset.SYSTEM -> "Пресет «${preset.title}» включён."
+                        outcome.failed.isNotEmpty() -> "Не удалось полностью восстановить прежние настройки экрана."
+                        else -> "Активны системные настройки экрана."
+                    })
                     if (preset != Preset.SYSTEM && outcome.applied.isNotEmpty()) append("\n\n").append(outcome.applied.joinToString("\n") { "✓ $it" })
-                    if (outcome.failed.isNotEmpty()) append("\n\nНе получилось: ").append(outcome.failed.joinToString(", ")).append(". Эта прошивка не даёт их менять.")
+                    if (outcome.failed.isNotEmpty()) append("\n\nНе получилось: ").append(outcome.failed.joinToString(", ")).append(".")
+                    if (preset == Preset.SYSTEM && outcome.failed.isNotEmpty()) {
+                        append(" Повтори восстановление в меню экрана. Если доступ был отозван, сначала выдай его снова.")
+                    }
                     if (outcome.applied.isNotEmpty()) append("\n\nЕсли частота или HDR не переключились сразу, перезагрузи телевизор: некоторые прошивки читают эти настройки только при старте.")
                 }
                 AlertDialog.Builder(this).setTitle("Экран").setMessage(text).setPositiveButton("Готово", null).show()
@@ -1338,11 +1376,6 @@ class HomeActivity : Activity() {
 
     private fun launchIntent(intent: Intent) {
         try { startActivity(intent) } catch (_: Exception) { toast("Этот экран недоступен на телевизоре") }
-    }
-    private fun openPackage(name: String) {
-        val launch = packageManager.getLeanbackLaunchIntentForPackage(name) ?: packageManager.getLaunchIntentForPackage(name)
-            ?: Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(name)
-        launchIntent(launch)
     }
 
     private fun networkLabel(): String = runCatching {

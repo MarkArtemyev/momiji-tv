@@ -8,12 +8,12 @@ Allow the installer you use to install apps from its source, then install the AP
 
 ## ADB
 
-Use an explicit device serial so commands do not target another connected device:
+Use an explicit device serial and replace the two APK paths with the files attached to your release.
 
 ```sh
 adb devices
-adb -s YOUR_DEVICE_SERIAL install -r momiji-home-0.4.0.apk
-adb -s YOUR_DEVICE_SERIAL install -r momiji-browser-0.3.0.apk
+adb -s YOUR_DEVICE_SERIAL install -r "PATH_TO_HOME_APK"
+adb -s YOUR_DEVICE_SERIAL install -r "PATH_TO_BROWSER_APK"
 adb -s YOUR_DEVICE_SERIAL shell am start -n app.momiji.home/.HomeActivity
 ```
 
@@ -28,6 +28,6 @@ Wireless debugging requires pairing/authorization through the device's developer
 
 ## Updates and removal
 
-Use APKs with the same signing certificate for updates. Self-built and CI APKs may have different certificates from the published preview. See [Signing](BUILDING.md#signing).
+Use APKs with the same signing certificate for updates. Use the file names attached to your release. Debug APKs from the Build workflow use a development key. See [Signing](BUILDING.md#signing).
 
 To remove Home, return to the stock launcher, disable the optional Home accessibility helper if enabled, and uninstall Momiji Home through Android settings. Browser is a separate package and can be removed independently.

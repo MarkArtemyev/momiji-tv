@@ -8,17 +8,26 @@ class AgentPrefs(context: Context) {
 
     private val prefs = context.getSharedPreferences("agent", Context.MODE_PRIVATE)
 
-    var key: String
+    val key: String
         get() = prefs.getString("key", "") ?: ""
-        set(value) = prefs.edit().putString("key", value.trim()).apply()
 
-    var model: String
+    val model: String
         get() = prefs.getString("model", null)?.takeIf { it.isNotBlank() } ?: DEFAULT_MODEL
-        set(value) = prefs.edit().putString("model", value.trim()).apply()
 
-    var fallback: String
+    val fallback: String
         get() = prefs.getString("fallback", DEFAULT_FALLBACK) ?: ""
-        set(value) = prefs.edit().putString("fallback", value.trim()).apply()
+
+    val thinking: String
+        get() = prefs.getString("thinking", "medium") ?: "medium"
+
+    fun saveSettings(key: String, model: String, fallback: String, thinking: String) {
+        val edit = prefs.edit()
+            .putString("model", model.trim())
+            .putString("fallback", fallback.trim())
+            .putString("thinking", thinking)
+        key.trim().takeIf { it.isNotEmpty() }?.let { edit.putString("key", it) }
+        edit.apply()
+    }
 
     val chain: List<String>
         get() = (listOf(model) + fallback.split(',').map { it.trim() }).filter { it.isNotEmpty() }.distinct()
@@ -34,10 +43,6 @@ class AgentPrefs(context: Context) {
     } catch (e: Exception) {
         JSONObject()
     }
-
-    var thinking: String
-        get() = prefs.getString("thinking", "medium") ?: "medium"
-        set(value) = prefs.edit().putString("thinking", value).apply()
 
     var trigger: Int
         get() = prefs.getInt("trigger", 0)

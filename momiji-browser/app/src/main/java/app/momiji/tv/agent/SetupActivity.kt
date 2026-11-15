@@ -1,6 +1,7 @@
 package app.momiji.tv.agent
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.SharedPreferences
@@ -9,19 +10,19 @@ import android.provider.Settings
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.ArrayAdapter
+import android.widget.EditText
+import android.widget.Spinner
 import android.widget.TextView
 import app.momiji.tv.R
-import java.net.Inet4Address
-import java.net.NetworkInterface
 
 class SetupActivity : Activity() {
 
     private lateinit var prefs: AgentPrefs
-    private lateinit var server: KeyServer
     private lateinit var service: TextView
     private lateinit var key: TextView
     private lateinit var button: TextView
-    private lateinit var hint: TextView
     private lateinit var model: TextView
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> runOnUiThread { refresh() } }
 
@@ -29,11 +30,9 @@ class SetupActivity : Activity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_setup)
         prefs = AgentPrefs(this)
-        server = KeyServer(prefs) {}
         service = findViewById(R.id.status_service)
         key = findViewById(R.id.status_key)
         button = findViewById(R.id.status_button)
-        hint = findViewById(R.id.key_hint)
         model = findViewById(R.id.model_info)
 
         findViewById<View>(R.id.btn_service).setOnClickListener {
@@ -51,6 +50,7 @@ class SetupActivity : Activity() {
         findViewById<View>(R.id.btn_test).setOnClickListener {
             AgentService.instance?.command("Что сейчас на экране? Ответь одной фразой.") ?: refresh()
         }
+        findViewById<View>(R.id.btn_agent_settings).setOnClickListener { editSettings() }
         pop(findViewById(android.R.id.content))
         findViewById<View>(R.id.btn_service).requestFocus()
     }
@@ -58,13 +58,11 @@ class SetupActivity : Activity() {
     override fun onResume() {
         super.onResume()
         prefs.watch(listener)
-        server.start()
         refresh()
     }
 
     override fun onPause() {
         prefs.unwatch(listener)
-        server.stop()
         if (prefs.learning && AgentService.instance == null) prefs.learning = false
         super.onPause()
     }
@@ -83,27 +81,49 @@ class SetupActivity : Activity() {
     private fun refresh() {
         val running = AgentService.instance != null
         service.text = getString(if (running) R.string.agent_service_on else R.string.agent_service_off)
-        key.text = if (prefs.key.isBlank()) getString(R.string.agent_key_missing) else getString(R.string.agent_key_set, prefs.key.takeLast(4))
+        key.setText(if (prefs.key.isBlank()) R.string.agent_key_missing else R.string.agent_key_set)
         button.text = when {
             prefs.learning -> getString(R.string.agent_button_learning)
             prefs.trigger != 0 -> getString(R.string.agent_button_set, AgentService.keyName(prefs.trigger))
             else -> getString(R.string.agent_button_missing)
         }
-        val address = localAddress()
-        hint.text = if (address != null) getString(R.string.agent_key_hint, "http://$address:${KeyServer.PORT}", server.code) else getString(R.string.agent_key_hint_offline)
         val spares = prefs.chain.drop(1).joinToString(", ").ifEmpty { "нет" }
         model.text = getString(R.string.agent_model_info, prefs.model, spares, prefs.thinking)
     }
 
-    private fun localAddress(): String? = try {
-        NetworkInterface.getNetworkInterfaces().toList()
-            .filter { it.isUp && !it.isLoopback && !it.name.startsWith("tun") }
-            .flatMap { it.inetAddresses.toList() }
-            .filterIsInstance<Inet4Address>()
-            .firstOrNull { it.isSiteLocalAddress }
-            ?.hostAddress
-    } catch (e: Exception) {
-        null
+    private fun editSettings() {
+        if (prefs.learning) prefs.learning = false
+        val editor = layoutInflater.inflate(R.layout.dialog_agent_settings, null)
+        val keyInput = editor.findViewById<EditText>(R.id.agent_edit_key).apply {
+            if (prefs.key.isNotBlank()) setHint(R.string.agent_edit_existing_key)
+        }
+        val modelInput = editor.findViewById<EditText>(R.id.agent_edit_model).apply { setText(prefs.model) }
+        val fallbackInput = editor.findViewById<EditText>(R.id.agent_edit_fallback).apply { setText(prefs.fallback) }
+        val levels = (listOf("off", "minimal", "low", "medium", "high") + prefs.thinking).distinct()
+        val thinkingInput = editor.findViewById<Spinner>(R.id.agent_edit_thinking).apply {
+            adapter = ArrayAdapter(this@SetupActivity, android.R.layout.simple_spinner_item, levels).apply {
+                setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+            }
+            setSelection(levels.indexOf(prefs.thinking))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.agent_btn_settings)
+            .setView(editor)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.agent_save_settings) { _, _ ->
+                prefs.saveSettings(
+                    keyInput.text.toString(),
+                    modelInput.text.toString(),
+                    fallbackInput.text.toString(),
+                    levels[thinkingInput.selectedItemPosition],
+                )
+            }
+            .create()
+        dialog.window?.apply {
+            addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+        }
+        dialog.show()
     }
 
     private fun pop(v: View) {

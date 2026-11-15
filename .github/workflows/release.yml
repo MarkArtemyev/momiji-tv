@@ -1,0 +1,71 @@
+name: Signed release
+
+on:
+  push:
+    tags: ['v[0-9]*']
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/build.yml
+
+  publish:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Check release source
+        run: git merge-base --is-ancestor HEAD origin/main
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            **/*.gradle.kts
+            **/gradle-wrapper.properties
+      - name: Build both APKs with the release key
+        shell: bash
+        env:
+          MOMIJI_KEYSTORE_B64: ${{ secrets.MOMIJI_KEYSTORE_B64 }}
+          MOMIJI_KEYSTORE_PASSWORD: ${{ secrets.MOMIJI_KEYSTORE_PASSWORD }}
+          MOMIJI_KEY_ALIAS: ${{ secrets.MOMIJI_KEY_ALIAS }}
+          MOMIJI_KEY_PASSWORD: ${{ secrets.MOMIJI_KEY_PASSWORD }}
+        run: |
+          : "${MOMIJI_KEYSTORE_B64:?Configure the release keystore secret}"
+          export MOMIJI_KEYSTORE_PATH="$RUNNER_TEMP/momiji-release.keystore"
+          umask 077
+          trap 'rm -f "$MOMIJI_KEYSTORE_PATH"' EXIT
+          printf '%s' "$MOMIJI_KEYSTORE_B64" | base64 --decode > "$MOMIJI_KEYSTORE_PATH"
+          unset MOMIJI_KEYSTORE_B64
+
+          ./momiji-browser/gradlew -p momiji-browser :app:assembleRelease --no-daemon --max-workers=1
+          ./momiji-home/gradlew -p momiji-home :app:assembleRelease --no-daemon --max-workers=1
+      - name: Verify the APK signatures and package the release
+        shell: bash
+        run: |
+          mkdir release
+          cp momiji-browser/app/build/outputs/apk/release/app-release.apk release/momiji-browser.apk
+          cp momiji-home/app/build/outputs/apk/release/app-release.apk release/momiji-home.apk
+          apksigner=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+          test -x "$apksigner"
+          "$apksigner" verify --print-certs release/momiji-browser.apk > "$RUNNER_TEMP/browser-certs.txt"
+          "$apksigner" verify --print-certs release/momiji-home.apk > "$RUNNER_TEMP/home-certs.txt"
+          grep -F 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/browser-certs.txt" > release/SIGNER.txt
+          grep -F 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/home-certs.txt" | diff - release/SIGNER.txt
+          (cd release && sha256sum ./*.apk > SHA256SUMS)
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=(--verify-tag --generate-notes)
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" "${flags[@]}" release/*

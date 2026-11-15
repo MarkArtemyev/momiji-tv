@@ -41,6 +41,7 @@ import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import app.momiji.net.NetworkConfig
 import app.momiji.tv.agent.SetupActivity
 import app.momiji.tv.agent.VoiceActivity
 import org.json.JSONObject
@@ -54,9 +55,23 @@ class MainActivity : Activity(), RemoteControl.Target {
     private lateinit var protection: ProtectionPreferences
     private lateinit var webNetwork: WebNetworkBinding
     private var navigationVersion=0
-    private var protectionState=""
+    private data class ProtectionState(
+        val adBlock: Boolean,
+        val allowedHosts: Set<String>,
+        val blockPopups: Boolean,
+        val blockThirdPartyCookies: Boolean,
+        val network: NetworkConfig,
+        val customRules: String,
+        val filterRevision: Long
+    )
+
+    private var protectionState: ProtectionState? = null
     private var externalNavigationPending=false
     @Volatile private var documentUrl=""
+    private var historyIndex = -1
+    private var drmRequest: PermissionRequest? = null
+    private var drmDialog: AlertDialog? = null
+    private var drmAskedOnPage = false
     private val requestHints=RequestHints()
     private val shieldBridge=ShieldBridge(requestHints)
 
@@ -195,13 +210,19 @@ class MainActivity : Activity(), RemoteControl.Target {
         externalUrl(intent)?.let { externalNavigationPending=true; load(it) }
     }
 
+    private fun currentProtectionState() = ProtectionState(
+        store.adBlock, protection.allowedHosts, protection.blockPopups,
+        protection.blockThirdPartyCookies, protection.config(), protection.customRules,
+        FilterRepository.revision
+    )
+
     override fun onResume() {
         super.onResume()
         resumed = true
         if (webAlive) {
             web.onResume()
-            val next="${store.adBlock}|${protection.allowedHosts}|${protection.blockPopups}|${protection.blockThirdPartyCookies}|${protection.config()}|${protection.customRules.hashCode()}|${FilterRepository.revision}"
-            if(protectionState.isNotEmpty() && protectionState!=next) {
+            val next = currentProtectionState()
+            if (protectionState != null && protectionState != next) {
                 adBlock=store.adBlock; AdBlock.clearCaches(); installStartScript(); refreshChips()
                 if(!externalNavigationPending) webNetwork.apply { okay -> if(okay && webAlive) load(web.url ?: HOME) else say("Прокси недоступен: проверь настройки сети Momiji") }
             }
@@ -218,6 +239,7 @@ class MainActivity : Activity(), RemoteControl.Target {
 
     override fun onPause() {
         resumed = false
+        closeDrmPrompt()
         RemoteControl.detach(this)
         resetHeld()
         if (webAlive) {
@@ -231,6 +253,7 @@ class MainActivity : Activity(), RemoteControl.Target {
     }
 
     override fun onDestroy() {
+        closeDrmPrompt()
         resetHeld()
         hint.removeCallbacks(hideHint)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) { startScript?.remove(); shieldScripts.forEach { it.remove() } }
@@ -365,6 +388,9 @@ class MainActivity : Activity(), RemoteControl.Target {
         scriptsRevision = FilterRepository.revision
         shieldBridge.blockPopups = protection.blockPopups
         if (adBlock) {
+            ShieldScript.siteExceptions(protection.allowedHosts)?.let { exceptions ->
+                shieldScripts.add(WebViewCompat.addDocumentStartJavaScript(web, exceptions, setOf("*")))
+            }
             runCatching { shieldScripts.add(WebViewCompat.addDocumentStartJavaScript(web, ShieldScript.shield(this), setOf("*"))) }
                 .onFailure { android.util.Log.e("MomijiFilters", "Shield script rejected", it) }
             ShieldScript.raw(Cosmetic.scripts())?.let { raw ->
@@ -397,9 +423,9 @@ class MainActivity : Activity(), RemoteControl.Target {
             dest in setOf("iframe","frame") -> app.momiji.net.ResourceType.SUBDOCUMENT
             dest=="script" || path.endsWith(".js") || path.endsWith(".mjs")->app.momiji.net.ResourceType.SCRIPT
             dest=="style" || path.endsWith(".css")->app.momiji.net.ResourceType.STYLESHEET
-            dest=="image" || headers["accept"].orEmpty().startsWith("image/") || Regex("\\.(png|jpe?g|gif|webp|svg|ico|avif)$").containsMatchIn(path)->app.momiji.net.ResourceType.IMAGE
-            dest=="font" || Regex("\\.(woff2?|ttf|otf)$").containsMatchIn(path)->app.momiji.net.ResourceType.FONT
-            dest in setOf("video","audio") || Regex("\\.(mp4|m3u8|mpd|webm|mp3|m4a|ts)$").containsMatchIn(path)->app.momiji.net.ResourceType.MEDIA
+            dest=="image" || headers["accept"].orEmpty().startsWith("image/") || IMAGE_EXTENSION.containsMatchIn(path)->app.momiji.net.ResourceType.IMAGE
+            dest=="font" || FONT_EXTENSION.containsMatchIn(path)->app.momiji.net.ResourceType.FONT
+            dest in setOf("video","audio") || MEDIA_EXTENSION.containsMatchIn(path)->app.momiji.net.ResourceType.MEDIA
             headers["x-requested-with"]=="xmlhttprequest" || headers["sec-fetch-mode"] in setOf("cors","same-origin")->app.momiji.net.ResourceType.XMLHTTPREQUEST
             else->app.momiji.net.ResourceType.OTHER
         }
@@ -438,6 +464,7 @@ class MainActivity : Activity(), RemoteControl.Target {
         onClick(R.id.chip_ads) {
             store.adBlock = !store.adBlock
             adBlock = store.adBlock
+            protectionState = protectionState?.copy(adBlock = adBlock)
             installStartScript()
             refreshChips()
             web.reload()
@@ -1093,7 +1120,10 @@ class MainActivity : Activity(), RemoteControl.Target {
             return when (uri.scheme?.lowercase()) {
                 "http", "https" -> {
                     val adRedirect = adBlock && request.isForMainFrame && AdBlock.blocks(filterRequest(request))
-                    if (adRedirect) blocked.incrementAndGet()
+                    if (adRedirect) {
+                        blocked.incrementAndGet()
+                        if (request.hasGesture()) say(getString(R.string.navigation_blocked, uri.host.orEmpty()))
+                    }
                     adRedirect
                 }
                 "about", "data", "blob", "javascript", "file" -> false
@@ -1116,6 +1146,9 @@ class MainActivity : Activity(), RemoteControl.Target {
         }
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            closeDrmPrompt()
+            drmAskedOnPage = false
+            historyIndex = -1
             documentUrl=url
             CookieManager.getInstance().setAcceptThirdPartyCookies(web,!(adBlock && protection.blockThirdPartyCookies && !protection.siteAllowed(Uri.parse(url).host.orEmpty())))
             pageEpoch++
@@ -1139,13 +1172,16 @@ class MainActivity : Activity(), RemoteControl.Target {
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
-            // SPA episode changes do not necessarily call onPageStarted.
-            if (documentUrl != url && Uri.parse(documentUrl).buildUpon().fragment(null).build() !=
-                Uri.parse(url).buildUpon().fragment(null).build()) {
+            val index = view.copyBackForwardList().currentIndex
+            // A replaceState keeps the same entry and may run just after the master playlist is seen.
+            // A new SPA entry or a back/forward traversal can switch episodes without loading a document.
+            if (!isReload && historyIndex >= 0 && index >= 0 && index != historyIndex &&
+                documentUrl.substringBefore('#') != url.substringBefore('#')) {
                 media.clear()
-                documentUrl = url
                 pageEpoch++
             }
+            historyIndex = index
+            documentUrl = url
             track(url)
         }
 
@@ -1168,7 +1204,8 @@ class MainActivity : Activity(), RemoteControl.Target {
             view.evaluateJavascript(pageScript + ";window.__momijiPage&&window.__momijiPage.configure(${inputConfig()});" +
                 "window.momiji&&window.momiji.setInputMode('${if (pointerMode) "pointer" else "keys"}')", null)
             // Without document-start scripts the shield can only arrive late, and only in the main frame.
-            if (!adBlock || WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+            if (!adBlock || WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) ||
+                protection.siteAllowed(Uri.parse(url).host.orEmpty())) return
             val epoch = pageEpoch
             filters.execute {
                 val script = ShieldScript.shield(this@MainActivity)
@@ -1246,7 +1283,28 @@ class MainActivity : Activity(), RemoteControl.Target {
         override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
 
         override fun onPermissionRequest(request: PermissionRequest) {
-            request.deny()
+            val origin = request.origin
+            val page = Uri.parse(documentUrl)
+            if (!resumed || !webAlive || onHome || drmRequest != null || drmAskedOnPage ||
+                !secureDrmOrigin(origin) || !secureDrmOrigin(page) ||
+                PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID !in request.resources) {
+                request.deny()
+                return
+            }
+
+            drmAskedOnPage = true
+            drmRequest = request
+            drmDialog = AlertDialog.Builder(this@MainActivity)
+                .setTitle(R.string.drm_permission_title)
+                .setMessage(getString(R.string.drm_permission_message, origin.toString(), page.host))
+                .setPositiveButton(R.string.drm_permission_allow) { _, _ -> closeDrmPrompt(allow = true) }
+                .setNegativeButton(android.R.string.cancel) { _, _ -> closeDrmPrompt() }
+                .setOnCancelListener { closeDrmPrompt() }
+                .show()
+        }
+
+        override fun onPermissionRequestCanceled(request: PermissionRequest) {
+            if (drmRequest === request) closeDrmPrompt(canceled = true)
         }
 
         override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
@@ -1254,7 +1312,26 @@ class MainActivity : Activity(), RemoteControl.Target {
         }
     }
 
+    private fun secureDrmOrigin(uri: Uri): Boolean =
+        uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.userInfo == null &&
+            uri.host != "appassets.androidplatform.net"
+
+    private fun closeDrmPrompt(allow: Boolean = false, canceled: Boolean = false) {
+        val request = drmRequest ?: return
+        drmRequest = null
+        val dialog = drmDialog
+        drmDialog = null
+        if (!canceled) {
+            if (allow && resumed && webAlive) request.grant(arrayOf(PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID))
+            else request.deny()
+        }
+        dialog?.dismiss()
+    }
+
     private companion object {
+        val IMAGE_EXTENSION = Regex("\\.(png|jpe?g|gif|webp|svg|ico|avif)$")
+        val FONT_EXTENSION = Regex("\\.(woff2?|ttf|otf)$")
+        val MEDIA_EXTENSION = Regex("\\.(mp4|m3u8|mpd|webm|mp3|m4a|ts)$")
         const val HOME = "https://appassets.androidplatform.net/assets/home/index.html"
         const val REQ_VOICE = 7
         const val LEFT = 0

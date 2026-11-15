@@ -8,7 +8,7 @@ import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
-import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
@@ -93,22 +93,17 @@ object RemoteControl {
         try {
             client.use { socket ->
                 socket.soTimeout = 5000
-                val input = BufferedInputStream(socket.getInputStream())
+                val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
                 repeat(200) {
-                    val head = readHead(input) ?: return
-                    val lines = head.split("\r\n")
-                    val request = lines[0].split(' ')
-                    if (request.size != 3) return
-                    val method = request[0]; val path = request[1]
-                    val headers = lines.drop(1).filter { ':' in it }.associate {
-                        it.substringBefore(':').lowercase() to it.substringAfter(':').trim()
+                    val (method, path, headers, bodyLength) = try {
+                        RemoteHttp.readHead(input) ?: return
+                    } catch (failure: RemoteHttp.Rejected) {
+                        reply(socket, failure.status, failure.message.orEmpty())
+                        return
                     }
                     val host = headers["host"]
                     if (host !in allowedHosts || headers.containsKey("transfer-encoding")) { reply(socket, 403, "Forbidden"); return }
-                    val length = headers["content-length"]?.toIntOrNull() ?: 0
-                    if (length !in 0..32768) { reply(socket, 413, "Too large"); return }
-                    val body = ByteArray(length); var offset = 0
-                    while (offset < length) { val n = input.read(body, offset, length - offset); if (n < 0) return; offset += n }
+                    val body = ByteArray(bodyLength).also(input::readFully)
                     val page = pages[path]
                     if (method == "GET" && page != null) reply(socket, 200, page.second, page.first)
                     else if (method == "POST" && headers["origin"] == "http://$host") {
@@ -163,22 +158,9 @@ object RemoteControl {
 
     private fun equal(a: String, b: String) = MessageDigest.isEqual(a.toByteArray(), b.toByteArray())
 
-    private fun readHead(input: BufferedInputStream): String? {
-        val bytes = ByteArrayOutputStream()
-        var matched = 0
-        val end = "\r\n\r\n"
-        while (bytes.size() < 16_384) {
-            val c = input.read(); if (c < 0) return null
-            bytes.write(c)
-            matched = if (c.toChar() == end[matched]) matched + 1 else if (c == 13) 1 else 0
-            if (matched == 4) return bytes.toString("UTF-8")
-        }
-        return null
-    }
-
     private fun reply(socket: Socket, code: Int, body: String, type: String = "text/plain") = reply(socket, code, body.toByteArray(Charsets.UTF_8), type)
     private fun reply(socket: Socket, code: Int, body: ByteArray, type: String) {
-        val reason = when (code) { 200 -> "OK"; 204 -> "No Content"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"; 404 -> "Not Found"; 409 -> "Conflict"; 413 -> "Payload Too Large"; else -> "Too Many Requests" }
+        val reason = when (code) { 200 -> "OK"; 204 -> "No Content"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"; 404 -> "Not Found"; 409 -> "Conflict"; 413 -> "Payload Too Large"; 431 -> "Request Header Fields Too Large"; else -> "Too Many Requests" }
         val header = "HTTP/1.1 $code $reason\r\nContent-Type: $type; charset=utf-8\r\nContent-Length: ${body.size}\r\n" +
             "Cache-Control: no-store\r\nX-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\n" +
             "Content-Security-Policy: default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'\r\nConnection: keep-alive\r\n\r\n"

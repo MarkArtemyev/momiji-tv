@@ -38,11 +38,16 @@ Outputs are under each project's `app/build/outputs/apk/`. Release builds enable
 
 ## Signing
 
-The current preview release configuration uses Gradle's developer debug signing configuration. No private signing key is included in the repository. Both apps must use the same certificate to exchange history and network settings.
+Debug builds use the local Android debug key. Release builds are unsigned unless the same four environment variables are set for both apps:
 
-A fresh environment creates its own debug key. Its APKs will not update a published APK signed with a different key. CI artifacts also use the runner's temporary development key; they are build verification artifacts rather than updates to the published preview.
+- MOMIJI_KEYSTORE_PATH points to the persistent release keystore (use an absolute path).
+- MOMIJI_KEYSTORE_PASSWORD unlocks the keystore.
+- MOMIJI_KEY_ALIAS selects the key.
+- MOMIJI_KEY_PASSWORD unlocks the key.
 
-For a maintained distribution, configure a persistent release signing key for **both** projects and keep its keystore and passwords outside version control. Android requires matching signatures for in-place updates; uninstalling to change certificates removes private app data. Back up any layout settings you need before changing installations.
+Keep the keystore and passwords outside the repository and back them up securely. Both APKs need the same certificate to exchange history and network settings. Android also requires the signing certificate for an app update to match the installed version. The existing preview uses a development certificate. Back up your Home layout and plan for a reinstall when moving to a distribution signed with a different key.
+
+For the tag-triggered Signed release workflow, configure MOMIJI_KEYSTORE_B64 as the base64-encoded keystore and set the three password and alias variables above as GitHub Actions repository secrets. A version tag on main runs the checks, builds the pair, verifies both signatures and publishes the APKs, signer digest and SHA-256 checksums. Tags with a prerelease suffix publish as prereleases.
 
 ## Shared data
 

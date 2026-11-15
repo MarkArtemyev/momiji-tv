@@ -2,15 +2,35 @@ package app.momiji.tv
 
 import android.content.Context
 import app.momiji.net.CosmeticRules
+import org.json.JSONArray
 
 /** Document-start scripts: the shield (AdGuard Scriptlets + ExtendedCss + shield.js) and the lists' raw JS rules. */
 object ShieldScript {
+    private const val DISABLED = "__momijiShieldDisabled"
     @Volatile private var shield: String? = null
+
+    /** Runs before page JS. No bridge method or global retains the private host list. */
+    fun siteExceptions(hosts: Set<String>): String? {
+        if (hosts.isEmpty()) return null
+        return """
+            (function(){
+                if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
+                var host = location.hostname.toLowerCase().replace(/\.+$/, '');
+                var sites = LOCALSITES;
+                for (var i = 0; i < sites.length; i++) {
+                    if (host === sites[i] || host.endsWith('.' + sites[i])) {
+                        Object.defineProperty(window, '$DISABLED', {value: true});
+                        return;
+                    }
+                }
+            })();
+        """.trimIndent().replace("LOCALSITES", JSONArray(hosts.toList()).toString())
+    }
 
     /** The same assembly as tests/web-shield/run.js: one function, so nothing leaks into the page's globals. */
     fun shield(context: Context): String = shield ?: synchronized(this) {
         shield ?: buildString {
-            append("(function(){\n")
+            append("(function(){if(window.$DISABLED)return;\n")
             for (name in listOf("vendor/scriptlets.js", "vendor/extended-css.js", "shield.js")) {
                 append(context.assets.open("protection/$name").bufferedReader().use { it.readText() }).append('\n')
             }
@@ -35,7 +55,7 @@ object ShieldScript {
             if ("*" in origins) break
         }
         val code = buildString {
-            append("(function(){var b=window.MomijiShield;if(!b||!/^https?:$/.test(location.protocol))return;var ids;")
+            append("(function(){if(window.$DISABLED)return;var b=window.MomijiShield;if(!b||!/^https?:$/.test(location.protocol))return;var ids;")
             append("try{ids=','+b.scripts(location.href)+',';}catch(e){return;}if(ids===',,')return;\n")
             for (script in scripts) {
                 append("if(ids.indexOf(',").append(script.id).append(",')>=0){try{(function(){\n").append(script.code).append("\n})();}catch(e){}}\n")

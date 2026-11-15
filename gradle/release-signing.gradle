@@ -1,0 +1,24 @@
+def storePath = providers.environmentVariable('MOMIJI_KEYSTORE_PATH').orNull
+def storePassword = providers.environmentVariable('MOMIJI_KEYSTORE_PASSWORD').orNull
+def alias = providers.environmentVariable('MOMIJI_KEY_ALIAS').orNull
+def keyPassword = providers.environmentVariable('MOMIJI_KEY_PASSWORD').orNull
+def credentials = [storePath, storePassword, alias, keyPassword]
+
+if (credentials.any { it != null }) {
+    if (!credentials.every { it }) {
+        throw new GradleException('Set all four MOMIJI signing environment variables.')
+    }
+
+    def keystore = rootProject.file(storePath)
+    if (!keystore.isFile()) {
+        throw new GradleException('MOMIJI_KEYSTORE_PATH does not point to a keystore file.')
+    }
+
+    def android = extensions.getByName('android')
+    def release = android.signingConfigs.create('momijiRelease')
+    release.storeFile = keystore
+    release.storePassword = storePassword
+    release.keyAlias = alias
+    release.keyPassword = keyPassword
+    android.buildTypes.getByName('release').signingConfig = release
+}

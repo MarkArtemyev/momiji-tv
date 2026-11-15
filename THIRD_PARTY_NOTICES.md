@@ -30,10 +30,12 @@ The Public Suffix List is maintained by its contributors and distributed under M
 
 ## Android and build dependencies
 
-AndroidX WebKit and Media3 are Apache-2.0 projects. Kotlin is distributed under Apache-2.0; Gradle is distributed under Apache-2.0. Dependencies are resolved through their official repositories by Gradle; no modified upstream engine is included.
+AndroidX WebKit and Media3 are Apache-2.0 projects. OkHttp and Okio are distributed under Apache-2.0. Kotlin is distributed under Apache-2.0; Gradle is distributed under Apache-2.0. Dependencies are resolved through their official repositories by Gradle; no modified upstream engine is included.
 
 - https://android.googlesource.com/platform/frameworks/support/
 - https://github.com/androidx/media
+- https://github.com/square/okhttp
+- https://github.com/square/okio
 - https://github.com/JetBrains/kotlin
 - https://github.com/gradle/gradle
 

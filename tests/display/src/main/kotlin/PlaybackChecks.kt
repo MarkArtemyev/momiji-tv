@@ -1,4 +1,5 @@
 import app.momiji.tv.MediaCatalog
+import app.momiji.tv.MediaOrigin
 import app.momiji.tv.PlaybackHandoff
 
 fun playbackChecks(test: (String, () -> Unit) -> Unit) {
@@ -33,6 +34,15 @@ fun playbackChecks(test: (String, () -> Unit) -> Unit) {
         listOf("blob:https://player.example/123", "https://cdn.example/seg-1.ts", "file:///movie.mp4",
             "https://bad host/master.m3u8", "https://cdn.example/" + "x".repeat(8193)).forEach { catalog.capture(it) }
         check(catalog.snapshot().isEmpty())
+    }
+    test("native_credentials_are_limited_to_the_exact_https_origin") {
+        val origin = MediaOrigin.https("https://Video.example/watch")
+        check(origin != null)
+        check(origin == MediaOrigin.https("https://video.example:443/live/master.m3u8"))
+        check(origin != MediaOrigin.https("https://video.example:8443/live/master.m3u8"))
+        check(origin != MediaOrigin.https("https://cdn.video.example/live/master.m3u8"))
+        check(MediaOrigin.https("http://video.example/live/master.m3u8") == null)
+        check(MediaOrigin.https("https://video.example@elsewhere.example/live/master.m3u8") == null)
     }
     test("browser_timestamp_only_applies_to_matching_episode_duration") {
         check(PlaybackHandoff.position(560_000, 1_487_200, 1_487_180) == 560_000L)

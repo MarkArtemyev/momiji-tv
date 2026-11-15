@@ -29,7 +29,7 @@ Android checks used an API 35 x86_64 emulator at 1280×720. It used a phone syst
 ./momiji-browser/gradlew -p tests/network-core networkCheck --max-workers=1
 ```
 
-The 36-check suite starts local loopback fixtures and generates a short-lived PKCS12 certificate under its ignored build directory. It does not connect to a TV or use a production key. The pure-JVM suite covers filtering (list directives and platform hints, `$popup`, `$redirect`, page exceptions, `$replace`/`$hls`/`$jsonprune`), cosmetic and scriptlet compilation, HLS ad pruning, the browser's merge of page, custom and DNS-table decisions, and transport. It also compiles the bundled lists with the new engine and checks the heap they need (about 25 MiB on the JVM). It does not substitute for Android WebView/media checks or test public resolver reachability.
+The 39-check suite starts local loopback fixtures and generates a short-lived PKCS12 certificate under its ignored build directory. It does not connect to a TV or use a production key. The pure-JVM suite covers filtering (list directives and platform hints, `$popup`, `$redirect`, page exceptions, `$replace`/`$hls`/`$jsonprune`), cosmetic and scriptlet compilation, HLS ad pruning, the browser's merge of page, custom and DNS-table decisions, and transport. It also compiles the bundled lists with the new engine and checks the heap they need (about 25 MiB on the JVM). It does not substitute for Android WebView/media checks or test public resolver reachability.
 
 ## Run the screen and frame-rate checks
 
@@ -51,7 +51,7 @@ They also check the native player's frame-rate choice:
 - an adaptive quality switch keeps a display rate that already fits;
 - the rate is measured from microsecond and 90 kHz MPEG-TS timestamps, ignoring dropped frames and seeks, and variable-rate video is left alone.
 
-The 13 checks also cover stream catalog rollover, signed-URL refresh, adaptive playlist ordering and position handoff only when durations match.
+The 14 checks also cover stream catalog rollover, signed-URL refresh, adaptive playlist ordering, position handoff only when durations match and credential scope for HTTPS media.
 
 They do not touch a display. Whether a vendor's firmware honours each setting still needs a real TV.
 
@@ -67,7 +67,13 @@ Run it after the core suite, which writes the real payloads the Kotlin core buil
 
 After changing the bundled lists or the engine, rebuild the compiled filters with `./momiji-browser/gradlew -p tests/network-core compileProtection`, and the vendored AdGuard libraries with `tools/vendor-adguard.mjs`.
 
-The Android scenarios in the table above were run with a local emulator harness that is not part of this repository. The only Android-side check in the tree is the debug-build store check: `adb shell am start -n app.momiji.home/.HomeActivity --ez self_check true` writes `store-self-check.json` to the app's files directory.
+The full Android scenarios in the table above were run with a separate local emulator harness. To run the in-tree smoke check, build both debug APKs, boot an Android 8+ emulator and run:
+
+```sh
+python tests/android_smoke.py --serial emulator-5554
+```
+
+The smoke check installs both debug APKs on the selected emulator, runs Home's data checks and loads a local web fixture. The standalone debug-build store check, `adb shell am start -n app.momiji.home/.HomeActivity --ez self_check true`, writes `store-self-check.json` to the app's files directory.
 
 TLS-record fragmentation remains in the core suite for protocol regression coverage. Named Android WebView interoperability failed for that mode, so the product exposes only normal routing, TCP splitting and external SOCKS5. Legacy experimental TLS preferences migrate to TCP.
 

@@ -1,15 +1,35 @@
 import app.momiji.net.*
+import app.momiji.tv.RemoteHttp
 import java.net.*
 import java.io.*
 import java.security.KeyStore
 import javax.net.ssl.*
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 import com.sun.net.httpserver.HttpServer
 
 fun main(args: Array<String>) {
     val results=ArrayList<String>()
     fun test(name: String,action: ()->Unit) { action(); results.add(name); println("PASS $name") }
+    test("remote_http_reads_headers_and_preserves_the_body") {
+        val input = "POST /pair HTTP/1.1\r\nHost: localhost:8791\r\nContent-Length: 2\r\n\r\n{}".byteInputStream()
+        val request = checkNotNull(RemoteHttp.readHead(input))
+        check(request.method == "POST" && request.path == "/pair" && request.bodyLength == 2)
+        check(request.headers["host"] == "localhost:8791")
+        check(input.readBytes().decodeToString() == "{}")
+    }
+    test("remote_http_bounds_input_and_checks_length") {
+        fun parse(headers: String) = RemoteHttp.readHead("POST /pair HTTP/1.1\r\n$headers\r\n\r\n".byteInputStream())
+        fun status(headers: String) = (runCatching { parse(headers) }.exceptionOrNull() as? RemoteHttp.Rejected)?.status
+        check(parse("Host: localhost:8791")?.bodyLength == 0)
+        check(parse("Content-Length: 32768")?.bodyLength == 32768)
+        check(status("Content-Length: unknown") == 400)
+        check(status("Content-Length: 32769") == 413)
+        check(status("X-Note: " + "a".repeat(16_384)) == 431)
+        check(RemoteHttp.readHead("GET / HTTP/1.1\r\n".byteInputStream()) == null)
+    }
     val suffix=PublicSuffixes("com\nco.uk\ngithub.io\n*.kawasaki.jp\n!city.kawasaki.jp")
     test("public_suffix_private_wildcard_and_exception") {
         check(suffix.site("a.foo.co.uk")=="foo.co.uk"); check(suffix.site("a.github.io")!="b.github.io")
@@ -120,6 +140,22 @@ fun main(args: Array<String>) {
         for(mode in listOf("OFF","TLS","TCP","TLS_TCP")) test("real_validated_tls_${mode}_large_duplex_relay") {
             LoopbackProxy(NetworkConfig(mode),{ listOf(InetAddress.getByName("127.0.0.1")) }).use { https(it) }
         }
+        test("parallel_tls_connections_do_not_queue_behind_two_handshakes") {
+            val arrivals=CountDownLatch(4)
+            val clients=Executors.newFixedThreadPool(4)
+            try {
+                LoopbackProxy(NetworkConfig("TCP")) {
+                    arrivals.countDown()
+                    check(arrivals.await(3,TimeUnit.SECONDS))
+                    listOf(InetAddress.getLoopbackAddress())
+                }.use { proxy ->
+                    val downloads=List(4) { clients.submit { https(proxy) } }
+                    downloads.forEach { it.get(10,TimeUnit.SECONDS) }
+                }
+            } finally {
+                clients.shutdownNow()
+            }
+        }
         test("tls_certificate_validation_is_not_bypassed") {
             LoopbackProxy(NetworkConfig("TLS"),{ listOf(InetAddress.getByName("127.0.0.1")) }).use { proxy ->
                 val conn=URL("https://wrong-host.invalid:${server.localPort}/").openConnection(proxy.proxy) as HttpsURLConnection
@@ -154,8 +190,18 @@ fun main(args: Array<String>) {
             try { LoopbackProxy(NetworkConfig("SOCKS5",socksPort=socks.localPort)).use { https(it) } } finally { socks.close() }
         }
         test("bounded_connections_and_shutdown") {
-            val proxy=LoopbackProxy(NetworkConfig("TLS")); val clients=(1..30).map { Socket("127.0.0.1",proxy.port) }
-            Thread.sleep(150); check(proxy.connections<=24); proxy.close(); clients.forEach { it.close() }
+            val proxy=LoopbackProxy(NetworkConfig("TLS"))
+            val clients=List(LoopbackProxy.MAX_CONNECTIONS+6) { Socket("127.0.0.1",proxy.port) }
+            try {
+                check(proxy.connections in 0..LoopbackProxy.MAX_CONNECTIONS)
+                proxy.close()
+                val until=System.nanoTime()+TimeUnit.SECONDS.toNanos(2)
+                while(proxy.connections!=0 && System.nanoTime()<until) Thread.sleep(10)
+                check(proxy.connections==0)
+            } finally {
+                clients.forEach { it.close() }
+                proxy.close()
+            }
         }
     } finally { server.close(); handlers.shutdownNow() }
     adblockChecks(args.getOrNull(1)?.let(::File)) { name, action -> test(name, action) }

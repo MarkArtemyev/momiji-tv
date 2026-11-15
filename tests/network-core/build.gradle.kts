@@ -6,8 +6,8 @@ java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaV
 kotlin {
     compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
     sourceSets.main {
-        kotlin.srcDirs("../../momiji-network-core/src/main/kotlin", "src/main/kotlin")
-        kotlin.include("app/momiji/net/DomainTable.kt", "app/momiji/net/RequestRules.kt", "app/momiji/net/FilterSyntax.kt", "app/momiji/net/CosmeticRules.kt", "app/momiji/net/HlsPruner.kt", "app/momiji/net/Shield.kt", "app/momiji/net/TlsHello.kt", "app/momiji/net/LoopbackProxy.kt", "*.kt")
+        kotlin.srcDirs("../../momiji-network-core/src/main/kotlin", "../../momiji-browser/app/src/main/java", "src/main/kotlin")
+        kotlin.include("app/momiji/net/DomainTable.kt", "app/momiji/net/RequestRules.kt", "app/momiji/net/FilterSyntax.kt", "app/momiji/net/CosmeticRules.kt", "app/momiji/net/HlsPruner.kt", "app/momiji/net/Shield.kt", "app/momiji/net/TlsHello.kt", "app/momiji/net/LoopbackProxy.kt", "app/momiji/tv/RemoteHttp.kt", "*.kt")
     }
 }
 

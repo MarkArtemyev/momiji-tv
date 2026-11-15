@@ -40,30 +40,54 @@ object ScreenTuner {
 
     class Outcome(val applied: List<String>, val failed: List<String>)
 
+    fun needsRestore(context: Context): Boolean = originals(context).all.isNotEmpty()
+
+    @Synchronized
     fun applySystem(context: Context, preset: Preset, facts: ScreenFacts): Outcome {
-        if (!DisplayProbe.canWriteSettings(context)) return Outcome(emptyList(), emptyList())
-        val originals = context.getSharedPreferences(ORIGINALS, Context.MODE_PRIVATE)
-        val applied = ArrayList<String>(); val failed = ArrayList<String>()
+        val originals = originals(context)
+        val applied = ArrayList<String>()
+        val failed = ArrayList<String>()
         if (preset == Preset.SYSTEM) {
-            for ((name, value) in originals.all) {
+            val entries = originals.all
+            if (!DisplayProbe.canWriteSettings(context)) {
+                return Outcome(emptyList(), entries.keys.map { it.substringAfter(':') })
+            }
+            val editor = originals.edit()
+            for ((name, value) in entries) {
                 val table = if (name.startsWith("GLOBAL:")) Table.GLOBAL else Table.SECURE
                 val key = name.substringAfter(':')
-                val original = value as? Int
-                if (write(context, table, key, original)) applied.add(key) else failed.add(key)
+                if (write(context, table, key, value as? Int)) {
+                    editor.remove(name)
+                    applied.add(key)
+                } else {
+                    failed.add(key)
+                }
             }
-            originals.edit().clear().apply()
+            editor.apply()
             return Outcome(applied, failed)
         }
-        val editor = originals.edit()
-        for (change in ScreenPlan.changes(preset, facts)) {
+
+        val current = DisplayProbe.settings(context)
+        val changes = ScreenPlan.changes(preset, facts.copy(settings = current))
+        if (!DisplayProbe.canWriteSettings(context)) return Outcome(emptyList(), changes.map { it.label })
+        for (change in changes) {
             val name = "${change.table}:${change.key}"
-            // -1 stands for "was not set", so restoring deletes our value instead of inventing one.
-            if (!originals.contains(name)) editor.putInt(name, ScreenPlan.current(facts.settings, change.key) ?: -1)
+            if (!originals.contains(name)) {
+                // Persist the original before touching the system setting.
+                val value = ScreenPlan.current(current, change.key) ?: -1
+                if (!originals.edit().putInt(name, value).commit()) {
+                    originals.edit().remove(name).apply()
+                    failed.add(change.label)
+                    continue
+                }
+            }
             if (write(context, change.table, change.key, change.value)) applied.add(change.label) else failed.add(change.label)
         }
-        editor.apply()
         return Outcome(applied, failed)
     }
+
+    private fun originals(context: Context) =
+        context.getSharedPreferences(ORIGINALS, Context.MODE_PRIVATE)
 
     private fun write(context: Context, table: Table, key: String, value: Int?): Boolean = runCatching {
         val resolver = context.contentResolver

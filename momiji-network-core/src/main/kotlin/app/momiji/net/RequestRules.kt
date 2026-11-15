@@ -87,17 +87,29 @@ class RequestRules private constructor(private val suffixes: PublicSuffixes) {
             if(keywords.isNotEmpty()) { val seen=HashSet<Int>(); for(i in 0..lower.length-3) { val key=trigram(lower,i); if(seen.add(key)) keywords[key]?.forEach(action) } }
             fallback.forEach(action)
         }
-        fun all(): List<Pair<Rule,Int>> = hosts.values.flatten().map { it to -1 }+keywords.entries.flatMap { (key,list)->list.map { it to key } }+fallback.map { it to -2 }
+        fun all(): Sequence<Pair<Rule,Int>> = sequence {
+            for(list in hosts.values) for(rule in list) yield(rule to -1)
+            for((key,list) in keywords) for(rule in list) yield(rule to key)
+            for(rule in fallback) yield(rule to -2)
+        }
         val size get()=hosts.values.sumOf { it.size }+keywords.values.sumOf { it.size }+fallback.size
     }
 
     /** Host hash → resource-type mask for the ~260k `host$image`-style rules that need no object each. */
     private class TypedHosts {
-        private val pending=HashMap<Long,Int>()
+        private var pending: HashMap<Long,Int>?=null
         var keys=LongArray(0); private set
         var masks=IntArray(0); private set
-        fun add(hash: Long,mask: Int) { pending.merge(hash,mask,Int::or) }
-        fun seal() { val sorted=pending.entries.sortedBy { it.key }; keys=LongArray(sorted.size) { sorted[it].key }; masks=IntArray(sorted.size) { sorted[it].value }; pending.clear() }
+        fun add(hash: Long,mask: Int) {
+            val input=pending ?: HashMap<Long,Int>().also { pending=it }
+            input.merge(hash,mask,Int::or)
+        }
+        fun seal() {
+            val input=pending ?: return
+            keys=input.keys.toLongArray().also { it.sort() }
+            masks=IntArray(keys.size) { input.getValue(keys[it]) }
+            pending=null
+        }
         fun load(k: LongArray,m: IntArray) { keys=k; masks=m }
         fun mask(hash: Long): Int { val at=keys.binarySearch(hash); return if(at<0) 0 else masks[at] }
     }
@@ -115,9 +127,13 @@ class RequestRules private constructor(private val suffixes: PublicSuffixes) {
     val redirectCount by lazy { main.all().count { it.first.redirect!=null }+redirectRules.size }
     val popupCount by lazy { main.all().count { it.first.positive and POPUP_BIT!=0 } }
 
-    constructor(lines: List<String>,suffixes: PublicSuffixes): this(suffixes) {
-        val usable=FilterSyntax.applicable(lines.asSequence()).filterNot(FilterSyntax::isCosmetic).toList()
-        val disabled=usable.filter { it.contains("badfilter") }.map { canonical(it,true) }.toHashSet()
+    constructor(lines: List<String>,suffixes: PublicSuffixes): this(lines.asSequence(),suffixes)
+
+    /** The source opens a fresh iterator for each pass; $badfilter may follow the rule it disables. */
+    constructor(lines: Sequence<String>,suffixes: PublicSuffixes): this(suffixes) {
+        val applicable=FilterSyntax.applicable(lines)
+        val disabled=applicable.filter { it.contains("badfilter") && !FilterSyntax.isCosmetic(it) }.map { canonical(it,true) }.toHashSet()
+        val usable=applicable.filterNot(FilterSyntax::isCosmetic)
         val block=ArrayList<Long>(); val allow=ArrayList<Long>(); var objects=0
         for(line in usable) {
             if(line.contains("badfilter") || (disabled.isNotEmpty() && canonical(line,false) in disabled)) continue
@@ -175,8 +191,8 @@ class RequestRules private constructor(private val suffixes: PublicSuffixes) {
             for(table in listOf(typedAny,typedThirdParty)) { data.writeInt(table.keys.size); table.keys.forEach(data::writeLong); table.masks.forEach(data::writeInt) }
             data.writeInt(count); data.writeInt(skipped)
             for(index in listOf(main,redirectRules,pages,contents)) {
-                val all=index.all(); data.writeInt(all.size)
-                for((rule,bucket) in all) {
+                data.writeInt(index.size)
+                for((rule,bucket) in index.all()) {
                     data.writeInt(bucket)
                     data.writeUTF(rule.host.orEmpty()); data.writeUTF(rule.pattern); data.writeBoolean(rule.allow); data.writeBoolean(rule.important); data.writeBoolean(rule.caseSensitive)
                     data.writeInt(rule.positive); data.writeInt(rule.negative); data.writeByte(when(rule.thirdParty) { false->0; true->1; else->2 })

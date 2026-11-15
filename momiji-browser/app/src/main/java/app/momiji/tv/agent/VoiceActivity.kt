@@ -23,7 +23,7 @@ class VoiceActivity : Activity() {
                 @Suppress("DEPRECATION")
                 startActivityForResult(intent, REQUEST)
             } catch (e2: ActivityNotFoundException) {
-                AgentService.instance?.finish("На телевизоре нет голосового ввода.")
+                AgentService.instance?.finish("На телевизоре нет голосового ввода.", ticket)
                 finish()
             }
         }
@@ -36,10 +36,13 @@ class VoiceActivity : Activity() {
         finish()
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
-        AgentService.instance?.onSpeech(text)
+        AgentService.instance?.onSpeech(ticket, text)
     }
 
+    private val ticket: Int get() = intent.getIntExtra(COMMAND_TICKET, -1)
+
     companion object {
+        const val COMMAND_TICKET = "agent_command_ticket"
         const val KATNISS = "com.google.android.katniss"
         private const val REQUEST = 11
     }

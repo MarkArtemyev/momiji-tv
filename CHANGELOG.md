@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Home falls back to the system launcher if its automatic start fails, and respects an explicit return to the system launcher. Changing VPN connections no longer launches Settings or stops YouTube.
+- Display presets keep any settings they could not restore so restoration can be retried.
+- Automatic filter refresh checks available memory. Downloads and compilation are streamed and the current filters stay active if a refresh fails.
+- The local proxy establishes more connections in parallel and limits time spent in DNS, connect and handshake stages.
+- Changing the ad switch reloads once. Explicit blocked links show a message, and replacing the current SPA history entry preserves captured streams.
+- The browser asks for protected playback permission for HTTPS sites. The native player has a media session, a retry action and same-origin cookie support.
+- The agent saves credentials through TV settings and cancels in-flight requests when a voice command is canceled.
+- A release tag builds and publishes both APKs with the same configured signing key.
+
 ## Preview 0.4.1 — Home 0.4.1 / Browser 0.3.1
 
 ### Native playback handoff

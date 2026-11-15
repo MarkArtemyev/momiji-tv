@@ -54,7 +54,7 @@ Home uses Android Views and Canvas. Artwork loading is limited to visible cards,
 - Pair a computer browser over the local network for mouse, keyboard, text and playback controls.
 - Keep the normal HttpEngine path for native playback when custom routing is off, using HTTP/2 or HTTP/3 when supported by the device and server.
 
-DRM, opaque blob/MSE streams and some authenticated players still need the website's player. Local Home profiles do not switch website cookies or third-party service accounts.
+DRM stays in the website's player and may require granting protected playback to its HTTPS origin. Support depends on the device's WebView and the site's requirements. Opaque blob/MSE streams and some authenticated players also need the website's player. Local Home profiles do not switch website cookies or third-party service accounts.
 
 ## Network & protection
 
