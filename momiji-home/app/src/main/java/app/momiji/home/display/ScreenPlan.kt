@@ -87,6 +87,14 @@ object ScreenPlan {
         return best
     }
 
+    fun preferredModeId(preset: Preset, facts: ScreenFacts, previousRequest: Int): Int {
+        if (!tuning(preset).maxRefresh) return 0
+        return refreshMode(facts)?.id ?: previousRequest.takeIf { it == facts.current.id } ?: 0
+    }
+
+    // Older versions used -1 when the original setting could not be read.
+    fun restorableValue(recorded: Int?, current: Int?): Int? = (recorded ?: current)?.takeIf { it >= 0 }
+
     /** System settings the preset still needs, skipping values that already match and settings this Android lacks. */
     fun changes(preset: Preset, facts: ScreenFacts): List<SettingChange> {
         val tuning = tuning(preset)

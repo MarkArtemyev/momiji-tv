@@ -5,7 +5,7 @@ import java.net.URI
 /** Keeps only streams seen in this page, never video segments or signed URLs on disk. */
 class MediaCatalog {
     data class Stream(val url: String, val referer: String?, val label: String)
-    private data class Entry(val stream: Stream, val pathKey: String, val family: String, val rank: Int, val seen: Long)
+    private data class Entry(val stream: Stream, val family: String, val rank: Int, val seen: Long)
     private val streams = LinkedHashMap<String, Entry>()
     private var sequence = 0L
 
@@ -24,7 +24,6 @@ class MediaCatalog {
             else -> return
         }
         val referer = headers.entries.firstOrNull { it.key.equals("Referer", true) }?.value
-        val old = streams[url]
         val name = path.substringAfterLast('/')
         val rank = when {
             kind == "DASH" || kind == "HLS" && (name.contains("master") || name.contains("multivariant")) -> 0
@@ -33,10 +32,14 @@ class MediaCatalog {
         }
         val pathKey = "${uri.scheme}://${uri.rawAuthority}${uri.rawPath}"
         val family = pathKey.substringBeforeLast('/')
-        // A refreshed signature supersedes the old URL, but the new query stays intact.
-        streams.entries.removeAll { it.value.pathKey == pathKey }
+        // Only known signing fields rotate independently of the selected content.
+        val contentQuery = uri.rawQuery?.split('&').orEmpty().filterNot {
+            it.substringBefore('=').lowercase() in signingFields
+        }
+        val key = if (contentQuery.isEmpty()) pathKey else pathKey + "?" + contentQuery.joinToString("&")
+        val old = streams.remove(key)
         val label = if (rank == 0) "$kind · Автокачество · ${uri.host}" else "$kind · ${uri.host} · ${uri.path.orEmpty().substringAfterLast('/').take(48)}"
-        streams[url] = Entry(Stream(url, referer ?: old?.stream?.referer, label), pathKey, family, rank, ++sequence)
+        streams[key] = Entry(Stream(url, referer ?: old?.stream?.referer, label), family, rank, ++sequence)
         while (streams.size > 32) streams.remove(streams.keys.first())
     }
 
@@ -44,5 +47,9 @@ class MediaCatalog {
         val latest = streams.values.groupBy { it.family }.mapValues { (_, entries) -> entries.maxOf { it.seen } }
         return streams.values.sortedWith(compareByDescending<Entry> { latest[it.family] ?: 0 }
             .thenBy { it.rank }.thenByDescending { it.seen }).take(12).map { it.stream }
+    }
+
+    private companion object {
+        val signingFields = setOf("token", "signature", "sig", "expires", "policy", "key-pair-id")
     }
 }

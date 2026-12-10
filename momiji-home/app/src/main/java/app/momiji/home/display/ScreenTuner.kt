@@ -30,8 +30,8 @@ object ScreenTuner {
             else -> ActivityInfo.COLOR_MODE_DEFAULT
         }
         if (window.colorMode != colorMode) window.colorMode = colorMode
-        val target = if (tuning.maxRefresh) ScreenPlan.refreshMode(facts)?.id ?: 0 else 0
         val attributes = window.attributes
+        val target = ScreenPlan.preferredModeId(preset, facts, attributes.preferredDisplayModeId)
         if (attributes.preferredDisplayModeId != target) {
             attributes.preferredDisplayModeId = target
             window.attributes = attributes
@@ -56,7 +56,11 @@ object ScreenTuner {
             for ((name, value) in entries) {
                 val table = if (name.startsWith("GLOBAL:")) Table.GLOBAL else Table.SECURE
                 val key = name.substringAfter(':')
-                if (write(context, table, key, value as? Int)) {
+                val original = ScreenPlan.restorableValue(value as? Int, null)
+                if (original == null) {
+                    editor.remove(name)
+                    failed.add(key)
+                } else if (write(context, table, key, original)) {
                     editor.remove(name)
                     applied.add(key)
                 } else {
@@ -72,9 +76,13 @@ object ScreenTuner {
         if (!DisplayProbe.canWriteSettings(context)) return Outcome(emptyList(), changes.map { it.label })
         for (change in changes) {
             val name = "${change.table}:${change.key}"
+            val value = ScreenPlan.restorableValue(originals.all[name] as? Int, ScreenPlan.current(current, change.key))
+            if (value == null) {
+                failed.add(change.label)
+                continue
+            }
             if (!originals.contains(name)) {
                 // Persist the original before touching the system setting.
-                val value = ScreenPlan.current(current, change.key) ?: -1
                 if (!originals.edit().putInt(name, value).commit()) {
                     originals.edit().remove(name).apply()
                     failed.add(change.label)
@@ -89,13 +97,8 @@ object ScreenTuner {
     private fun originals(context: Context) =
         context.getSharedPreferences(ORIGINALS, Context.MODE_PRIVATE)
 
-    private fun write(context: Context, table: Table, key: String, value: Int?): Boolean = runCatching {
+    private fun write(context: Context, table: Table, key: String, value: Int): Boolean = runCatching {
         val resolver = context.contentResolver
-        if (value == null || value < 0) {
-            // Android has no public delete for these tables; restoring "unset" falls back to the platform default.
-            val defaults = mapOf(ScreenPlan.KEY_MATCH to ScreenPlan.MATCH_SEAMLESS, ScreenPlan.KEY_HDR_AUTO to 1, ScreenPlan.KEY_ALLM to 1)
-            val fallback = defaults[key] ?: return@runCatching false
-            if (table == Table.GLOBAL) Settings.Global.putInt(resolver, key, fallback) else Settings.Secure.putInt(resolver, key, fallback)
-        } else if (table == Table.GLOBAL) Settings.Global.putInt(resolver, key, value) else Settings.Secure.putInt(resolver, key, value)
+        if (table == Table.GLOBAL) Settings.Global.putInt(resolver, key, value) else Settings.Secure.putInt(resolver, key, value)
     }.getOrDefault(false)
 }

@@ -20,6 +20,16 @@ fun playbackChecks(test: (String, () -> Unit) -> Unit) {
         check(catalog.snapshot().single().url == "$url?token=new")
         check(catalog.snapshot().single().referer == "https://player.example/episode")
     }
+    test("episodes_with_the_same_path_keep_independent_signed_urls") {
+        val catalog = MediaCatalog()
+        val base = "https://cdn.example/stream.m3u8"
+        catalog.capture("$base?episode=1&token=old", mapOf("Referer" to "https://watch.example/1"))
+        catalog.capture("$base?episode=2&token=old")
+        catalog.capture("$base?token=new&episode=1")
+        val streams = catalog.snapshot()
+        check(streams.map { it.url } == listOf("$base?token=new&episode=1", "$base?episode=2&token=old"))
+        check(streams.first().referer == "https://watch.example/1")
+    }
     test("current_adaptive_playlist_precedes_quality_variant_and_previous_episode") {
         val catalog = MediaCatalog()
         catalog.capture("https://cdn.example/previous/master.m3u8")

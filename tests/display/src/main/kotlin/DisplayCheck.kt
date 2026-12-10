@@ -33,6 +33,21 @@ fun main() {
         check(ScreenPlan.refreshMode(miniLed.copy(current = Mode(2, 3840, 2160, 120f, setOf(60f, 120f)))) == null)
     }
 
+    test("reapplying_a_refresh_request_keeps_the_active_mode_until_system_is_selected") {
+        val request = ScreenPlan.preferredModeId(Preset.GAME, miniLed, 0)
+        check(request == 2)
+        val switched = miniLed.copy(current = miniLed.modes.first { it.id == request })
+        check(ScreenPlan.preferredModeId(Preset.GAME, switched, request) == request)
+        check(ScreenPlan.preferredModeId(Preset.GAME, switched, 0) == 0)
+        check(ScreenPlan.preferredModeId(Preset.SYSTEM, switched, request) == 0)
+    }
+    test("screen_changes_require_a_known_original_setting") {
+        check(ScreenPlan.restorableValue(null, null) == null)
+        check(ScreenPlan.restorableValue(-1, 1) == null)
+        check(ScreenPlan.restorableValue(-1, null) == null)
+        check(ScreenPlan.restorableValue(null, 0) == 0)
+        check(ScreenPlan.restorableValue(0, 1) == 0)
+    }
     test("system_changes_skip_matching_and_missing_settings") {
         val cinema = ScreenPlan.changes(Preset.CINEMA, miniLed)
         check(cinema.map { it.key } == listOf(ScreenPlan.KEY_MATCH, ScreenPlan.KEY_HDR_AUTO)) { cinema.toString() }
