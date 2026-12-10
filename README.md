@@ -4,9 +4,7 @@
 
 # Momiji TV
 
-**Your apps. Your screen. Your way to watch.**
-
-A customizable Android TV home screen and a remote-friendly browser, built around local profiles, native video playback and lightweight visual effects.
+Momiji Home is an Android TV launcher with local profiles and customizable layouts. Momiji Browser works with a TV remote and opens videos in a native player.
 
 [![Build](https://github.com/MarkArtemyev/momiji-tv/actions/workflows/build.yml/badge.svg)](https://github.com/MarkArtemyev/momiji-tv/actions/workflows/build.yml)
 ![Android 8+](https://img.shields.io/badge/Android-8%2B-3DDC84?logo=android&logoColor=white)

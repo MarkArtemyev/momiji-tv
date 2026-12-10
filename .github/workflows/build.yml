@@ -43,6 +43,16 @@ jobs:
         run: ./momiji-browser/gradlew -p momiji-browser :app:assembleDebug :app:assembleRelease :app:lintDebug --no-daemon --max-workers=1
       - name: Home build and lint
         run: ./momiji-home/gradlew -p momiji-home :app:assembleDebug :app:assembleRelease :app:lintDebug --no-daemon --max-workers=1
+      - name: Enable emulator acceleration
+        run: sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+      - name: Test Home and Browser on Android TV
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          script: python3 tests/android_smoke.py --serial emulator-5554
       - name: Debug APKs and lint reports
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

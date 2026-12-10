@@ -1,6 +1,6 @@
 # Testing and preview status
 
-Current versions: Home **0.4.1**, Browser **0.3.1**. This is a preview, not a claim of validated performance on every Android TV device.
+Preview versions tested here are Home **0.4.1** and Browser **0.3.1**.
 
 ## Verified locally
 
@@ -51,7 +51,7 @@ They also check the native player's frame-rate choice:
 - an adaptive quality switch keeps a display rate that already fits;
 - the rate is measured from microsecond and 90 kHz MPEG-TS timestamps, ignoring dropped frames and seeks, and variable-rate video is left alone.
 
-The 14 checks also cover stream catalog rollover, signed-URL refresh, adaptive playlist ordering, position handoff only when durations match and credential scope for HTTPS media.
+The suite also checks stream catalog rollover, signed URL refresh, episode labels, adaptive playlist ordering, playback position handoff and credential scope for HTTPS media.
 
 They do not touch a display. Whether a vendor's firmware honours each setting still needs a real TV.
 
@@ -67,13 +67,15 @@ Run it after the core suite, which writes the real payloads the Kotlin core buil
 
 After changing the bundled lists or the engine, rebuild the compiled filters with `./momiji-browser/gradlew -p tests/network-core compileProtection`, and the vendored AdGuard libraries with `tools/vendor-adguard.mjs`.
 
-The full Android scenarios in the table above were run with a separate local emulator harness. To run the in-tree smoke check, build both debug APKs, boot an Android 8+ emulator and run:
+The Build workflow installs both debug APKs on an Android TV 14 emulator. It runs Home's data checks and opens a local page in Browser. Tagged releases must pass this check before publishing. The other Android scenarios in the table above were tested separately.
+
+To repeat the smoke check locally, build both debug APKs, boot an Android 8+ emulator and run:
 
 ```sh
 python tests/android_smoke.py --serial emulator-5554
 ```
 
-The smoke check installs both debug APKs on the selected emulator, runs Home's data checks and loads a local web fixture. The standalone debug-build store check, `adb shell am start -n app.momiji.home/.HomeActivity --ez self_check true`, writes `store-self-check.json` to the app's files directory.
+To run just Home's data checks, use `adb shell am start -n app.momiji.home/.HomeActivity --ez self_check true`. The debug build writes `store-self-check.json` to the app's files directory.
 
 TLS-record fragmentation remains in the core suite for protocol regression coverage. Named Android WebView interoperability failed for that mode, so the product exposes only normal routing, TCP splitting and external SOCKS5. Legacy experimental TLS preferences migrate to TCP.
 

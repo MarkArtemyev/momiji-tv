@@ -29,6 +29,21 @@ fun playbackChecks(test: (String, () -> Unit) -> Unit) {
         val streams = catalog.snapshot()
         check(streams.map { it.url } == listOf("$base?token=new&episode=1", "$base?episode=2&token=old"))
         check(streams.first().referer == "https://watch.example/1")
+        check(streams.map { it.label.substringBefore(" ·") } == listOf("Эпизод 1", "Эпизод 2"))
+    }
+    test("ambiguous_stream_labels_are_numbered_without_exposing_query_values") {
+        val catalog = MediaCatalog()
+        val url = "https://cdn.example/stream.m3u8"
+        catalog.capture("$url?season=1&ep=03&token=private")
+        check(catalog.snapshot().single().label == "HLS · cdn.example · stream.m3u8")
+        catalog.capture("$url?season=2&ep=3")
+        catalog.capture("$url?episode=private")
+        catalog.capture("$url?ref=private")
+        val entries = catalog.snapshot()
+        check(entries.map { it.label }.distinct().size == 4)
+        check(entries.all { "private" !in it.label })
+        check(entries.filter { "season=" in it.url }.all { "Эпизод 3" in it.label })
+        check(entries.filter { "season=" !in it.url }.all { it.label.startsWith("Поток ") })
     }
     test("current_adaptive_playlist_precedes_quality_variant_and_previous_episode") {
         val catalog = MediaCatalog()

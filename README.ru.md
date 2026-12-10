@@ -4,9 +4,7 @@
 
 # Momiji TV
 
-**Твои приложения. Твой экран. Твой способ смотреть.**
-
-Настраиваемый главный экран Android TV и браузер для пульта: локальные профили, нативное видео и лёгкие визуальные эффекты.
+Momiji Home — главный экран Android TV с локальными профилями и настраиваемым оформлением. Momiji Browser управляется пультом и открывает видео в нативном плеере.
 
 [Скачать preview](https://github.com/MarkArtemyev/momiji-tv/releases) · [English](README.md) · [Сборка](docs/BUILDING.md) · [Управление](docs/CONTROLS.md)
 
