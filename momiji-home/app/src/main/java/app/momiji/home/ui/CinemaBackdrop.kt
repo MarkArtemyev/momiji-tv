@@ -55,7 +55,7 @@ class CinemaBackdrop(context: Context) : FrameLayout(context) {
         ellipsize = TextUtils.TruncateAt.END
         caption.addView(this,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(6) })
     }
-    private val title = label(22f, 3, HomePalette.SNOW).apply { typeface = Typeface.create("sans-serif-medium", 0) }
+    private val title = label(22f, 3, HomePalette.SNOW).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
     private val info = label(13f, 2, 0xffffcc80.toInt())
     private val description = label(13f, 5, HomePalette.FROST)
     private var current: WatchRecord? = null
