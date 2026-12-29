@@ -1,5 +1,15 @@
 # Testing and preview status
 
+## Home and Browser 0.6.0 · one-press resume
+
+The [Android TV 14 run](https://github.com/MarkArtemyev/momiji-tv/actions/runs/52593732971) passed 39 network checks, 62 display and playback checks, 28 Chromium checks and 29 Home data checks. Both apps built in debug and release configurations. Debug lint passed with warnings.
+
+The test opened a local episode alongside a looping 12-second preview. Browser offered the six-minute episode. After the first native playback, the test checked the card on Home, opened **Кино** and confirmed focus on the right series and episode. A single OK press reopened the original page and started Media3. The second first-frame event, profile, resume target within one second of the bookmark and subsequent playback progress were verified without another menu action.
+
+WebView can reuse buffered media without sending another request. The regression tests cover an authorized return to an unchanged, same-origin source and a delayed response from Home. Another test verifies an in-place database upgrade with existing progress. Episode metadata and cover art in this run came from the local fixture.
+
+The phone interface was exercised in Chromium. A separate local check paired the web controller with the JVM HTTP handler and a simulated player. Physical phone pairing, voice recognition, vendor-specific TV behavior, third-party streaming sites and an actual upgrade through the Android installer need separate checks.
+
 ## Home 0.5.0 and Browser 0.4.0 · resume from Cinema
 
 The [Android TV 14 run](https://github.com/MarkArtemyev/momiji-tv/actions/runs/52579544366) passed 39 network checks, 46 display and playback checks, 25 Chromium checks and 26 Home data checks. Both apps built in debug and release configurations and passed debug lint with warnings.
@@ -103,15 +113,22 @@ After changing the bundled lists or the engine, rebuild the compiled filters wit
 
 The Build workflow installs both debug APKs on an Android TV 14 emulator. It runs Home's data checks, opens a local page in Browser and checks that the page appears in recent sites and tabs under the same Home profile. Tagged releases must pass this check before publishing. The other Android scenarios in the table above were tested separately.
 
-To repeat the smoke check locally, build both debug APKs, boot an Android 8+ emulator and run:
+To repeat the full remote and playback test locally, build both debug APKs and boot a fresh Android TV 14 emulator at 1920 × 1080. From the repository root, run
 
 ```sh
-python tests/android_smoke.py --serial emulator-5554
+python tests/android_smoke.py --serial emulator-5554 --tv-screens
 ```
 
-To run just Home's data checks, use `adb shell am start -n app.momiji.home/.HomeActivity --ez self_check true`. The debug build writes `store-self-check.json` to the app's files directory.
+Omit `--tv-screens` for the shorter data, profile and tab checks. To run just Home's data checks, use `adb shell am start -n app.momiji.home/.HomeActivity --ez self_check true`. The debug build writes `store-self-check.json` to the app's files directory.
 
 TLS-record fragmentation remains in the core suite for protocol regression coverage. Named Android WebView interoperability failed for that mode, so the product exposes only normal routing, TCP splitting and external SOCKS5. Legacy experimental TLS preferences migrate to TCP.
+
+## Companion and device checks
+
+- On a trusted network, open **Пульт** from the start page. Pair with the displayed code. Send a Cyrillic query from the phone and check that the TV receives it once.
+- Start a video in the native player. Verify that the timeline and track controls replace the search field. Pause and seek. Return to the page and check that the phone shows the browser controls again. Disconnect and check that text and code fields are clear.
+- Save an episode through **Смотреть позже**, reopen it from **На потом** and play past ten seconds. Confirm that a matching entry moves to **Досмотреть** in the same profile. Cancel the next-episode countdown with **Остаться**. Verify the result in another profile.
+- On a test device with a compatible, older build, confirm an upgrade through Android. Verify that local profiles and bookmarks are preserved. A package signed with another key must never be offered to Android as an upgrade.
 
 ## Hardware checks still needed
 

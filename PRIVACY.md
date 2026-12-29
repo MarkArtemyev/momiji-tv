@@ -16,6 +16,8 @@ Browser ranks visible media locally using playback state, screen coverage, recen
 
 - Browsing contacts the chosen websites and their resources under the configured filter rules.
 - Artwork downloads contact the providers exposed by installed services or chosen card sources.
+- Cinema reads available titles, episode information and cover images on the website. When needed, Browser requests a cover from the page's origin. Home stores a small JPEG, description, page address and bookmark locally. Deleting the entry deletes its artwork. Each profile can keep up to 200 saved pages and history entries in total.
+- Opening **Обновления Momiji** contacts GitHub for release information. Selecting an update requests its APK from GitHub. Installation goes through the Android installer after file, version and signature checks.
 - Filter updates contact the fixed AdGuard sources listed in the bundled manifests.
 - Optional DoH sends DNS queries to the selected Cloudflare or Google endpoint.
 - Optional SOCKS5 routes eligible Momiji requests through the proxy configured by the user.
@@ -37,6 +39,8 @@ Home and Browser exchange supported history/settings through signature-protected
 
 The main launcher and browser do not require enabling every optional helper. Review each service in Android settings and disable it there when not needed.
 
-## Computer control
+## Phone and computer control
 
-The PC controller is authenticated local-network HTTP. Its pairing code is short-lived; the paired token stays on the participating devices. Use it on a trusted network and do not forward the control port to the public internet. It controls Momiji Browser rather than acting as a system-wide Bluetooth keyboard.
+The paired controller can poll playback status while open, including time, duration and available controls. It does not receive the current URL or profile from the status endpoint. Phone keyboards and Android speech recognition may use their own network services.
+
+The controller uses authenticated, unencrypted HTTP on the local network. Its pairing code is short-lived and the paired token stays on the participating devices. Use a trusted network and keep the control port private. The controller operates the active Momiji browser or player window.

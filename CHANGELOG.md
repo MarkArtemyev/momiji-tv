@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Home and Browser 0.6.0
+
+- Selecting a saved episode in Home can start the native player in one press. Browser checks a short-lived Home authorization, the active profile, page, stream identity and observed playback. A changed or ambiguous source still needs manual selection.
+- **Смотреть позже** adds an item to the current profile. Home groups known episodes by show and season, displays local cover images and a synopsis, and supports voice search in the collection. The database upgrades existing bookmarks in place.
+- The player remembers explicit track choices per site and profile. The next-episode prompt has an optional ten-second countdown for supported sites.
+- Home adds six local avatars, seasonal scenes, lighting by time of day and winter village animation. Low-memory TVs use a smaller artwork cache.
+- The paired phone and computer controller can operate the native player. Both apps can check GitHub Releases on request and submit verified, same-signer upgrades to Android's installer.
+
 ### Home 0.5.0
 
 - **Кино** lists films and episodes from Momiji's native player. Each local profile has its own collection, search and filters for unfinished and watched items.

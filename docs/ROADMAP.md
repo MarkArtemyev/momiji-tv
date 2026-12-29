@@ -8,7 +8,7 @@
 
 ## Browser and playback
 
-- Extend per-site display and input preferences with playback preferences for supported websites.
+- Test saved audio and subtitle choices across more streaming formats and multilingual catalogs.
 - Broader authenticated-stream support for providers with cross-origin authorization.
 - Improve recovery of dynamic pages in suspended tabs and evaluate a download manager for TV remotes.
 - Broader safe filter semantics and memory measurements for streaming filter updates on low-end TVs.
@@ -22,7 +22,7 @@
 
 ## Distribution
 
-- In-app update notifications and a tested migration from the development-signed preview.
+- Test update installation on different TV vendors and document migration options for devices signed with older development keys.
 - More reproducible Android integration fixtures and additional device coverage.
 - English interface localization and translated user-facing documentation.
 

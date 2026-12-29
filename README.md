@@ -18,14 +18,14 @@ Momiji Home is an Android TV launcher with local profiles and customizable layou
 
 <img src="docs/images/browser.png" width="100%" alt="Momiji Browser with search, website shortcuts and a fox overlooking a moonlit mountain village">
 
-*Browser 0.3.3 and Home 0.5.0 captured on a 1080p Android TV 14 emulator. Installed apps and available content vary by device.*
+*Browser and Home 0.6.0 captured on a 1080p Android TV 14 emulator. Installed apps and available content vary by device.*
 
 ## One home, two companion apps
 
 | Component | What it does | Version |
 | --- | --- | --- |
-| **Momiji Home** | Native launcher with profiles, categories, custom artwork and a searchable movie collection | **0.5.0** |
-| **Momiji Browser** | WebView browser with remote navigation, filtering and a Media3 video player | **0.4.0** |
+| **Momiji Home** | TV launcher with seasonal scenes, avatars, saved movies and episode history | **0.6.0** |
+| **Momiji Browser** | TV browser with movie detection, one-press resume, a paired remote and native playback | **0.6.0** |
 | **Network core** | Shared filtering, TCP/SOCKS5 routing and optional encrypted DNS | Shared source |
 
 These versions describe this source tree. Check the tag on the [download page](https://github.com/MarkArtemyev/momiji-tv/releases) for published builds.
@@ -38,10 +38,11 @@ Both apps can run independently. Install the pair to share network settings and 
 
 - Arrange, rename and hide applications; build your own categories and favorites.
 - Give each local profile its own layout, appearance, game shortcuts and playback history.
-- Open **Кино** for up to 200 films and episodes from the native player. Search by title or site, check how much time is left, or hold OK to mark an item as watched. Restore a manual mark to resume at the saved position.
+- Open **Кино** for up to 200 items per profile. Search by title, site, year or genre. **На потом** lists saved pages and **Сериалы** groups identified episodes by show and season. Hold OK on a card to change its status.
+- **Времена года и освещение** can follow the calendar or keep a favorite scene. Choose winter and the snow effect for lit windows and chimney smoke.
 - Choose card sizes, grid density, accent colors, fonts, corners and custom backgrounds.
 - Keep app cards clean with centered icons and optional labels. Content titles stay readable.
-- Choose a winter village, autumn mountains or a personal wallpaper. Switching to a built-in scene preserves the imported image.
+- Choose a winter village, spring blossoms, a summer bay, autumn mountains or a personal wallpaper. Switching to a built-in scene preserves the imported image.
 - Turn on snow, falling maple leaves, fireflies or stars, with per-profile speed, density and color controls.
 - Tune a Mini-LED TV with presets for a dark room, a bright room and games. Home reads the panel's modes, HDR formats and brightness. It sets refresh rate, wide colour and HDR for its own window. After a one-time ADB grant, it also sets the system's frame-rate matching, HDR formats and ALLM. Each preset comes with a checklist for the TV's picture menu.
 - Use a dedicated games view with gamepad detection and a shortcut to Bluetooth settings.
@@ -60,7 +61,9 @@ The winter scene, icons and fonts are included in Browser. Choose **Застав
 - Enable automatic switching for the current website in **Меню → Ещё**. It is off by default. **Все найденные потоки** offers manual selection if the site has several sources.
 - With Android's frame-rate matching set to Always, the native player switches the screen to the film's own rate (24, 23.976, 25, 50 Hz…). It measures the rate when the stream does not declare it and pauses while the screen changes mode.
 - Continue native playback through a profile-scoped Home history.
-- Pair a computer browser over the local network for mouse, keyboard, text and playback controls.
+- Pair a phone or computer over the local network for pointer, keyboard, search, playback and track controls.
+- Open **Меню → Ещё → Смотреть позже** to save a page in Home. Pick an identified episode in Home to resume it in one press when the site loads a matching video. On an unfamiliar source, use the stream picker.
+- Open **Обновления Momiji** from Home settings or Browser's **Ещё** menu to check for compatible versions on GitHub.
 - Keep the normal HttpEngine path for native playback when custom routing is off, using HTTP/2 or HTTP/3 when supported by the device and server.
 
 DRM stays in the website's player and may require granting protected playback to its HTTPS origin. Support depends on the device's WebView and the site's requirements. Opaque blob/MSE streams and some authenticated players also need the website's player. Local Home profiles do not switch website cookies or third-party service accounts.
@@ -115,14 +118,15 @@ The interface is currently Russian. Android 8+ is supported by the manifests; de
 ./momiji-browser/gradlew -p tests/network-core networkCheck --max-workers=1
 ```
 
-Keep all three source directories together. [Building](docs/BUILDING.md) covers Android Studio, Windows, SDK paths, memory limits and signing. [Testing](docs/TESTING.md) records verified scenarios and the remaining hardware checks.
+Keep all four source directories together. [Building](docs/BUILDING.md) covers Android Studio, Windows, SDK paths, memory limits and signing. [Testing](docs/TESTING.md) records verified scenarios and the remaining hardware checks.
 
 ## Project map
 
 ```text
 momiji-home/           Native launcher, profiles, appearance and artwork
-momiji-browser/        Browser, PC controls and native player
+momiji-browser/        Browser, phone and PC controls and native player
 momiji-network-core/   Shared networking and filtering sources
+momiji-updates/        Shared release checks and Android installation flow
 tests/network-core/   Local TLS, proxy and filtering integration suite
 docs/                 Setup, controls, privacy, testing and roadmap
 ```

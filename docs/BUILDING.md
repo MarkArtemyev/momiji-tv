@@ -6,7 +6,7 @@
 - Android SDK Platform 35 and Build Tools 35.
 - Internet access for the first Gradle dependency resolution.
 
-The wrapper pins Gradle 8.11.1. Both Android projects use AGP 8.7.3 and Kotlin 2.0.21, target API 35 and support API 26+. Keep `momiji-home`, `momiji-browser` and `momiji-network-core` as siblings: both apps compile the shared sources directly.
+The wrapper pins Gradle 8.11.1. Both Android projects use AGP 8.7.3 and Kotlin 2.0.21, target API 35 and support API 26+. Keep `momiji-home`, `momiji-browser`, `momiji-network-core` and `momiji-updates` as siblings. Both apps compile the shared sources directly.
 
 ## Android Studio
 
