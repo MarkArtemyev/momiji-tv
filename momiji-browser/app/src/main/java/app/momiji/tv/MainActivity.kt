@@ -77,6 +77,16 @@ class MainActivity : Activity(), RemoteControl.Target {
 
     private lateinit var store: Store
     private lateinit var web: WebView
+    private lateinit var profiles: BrowserProfileReader
+    private lateinit var playback: BrowserPlayback
+    private var session: BrowserSession? = null
+    private var tabMenu: TabMenu? = null
+    private var firstStart = true
+    private var savedBrowser: Bundle? = null
+    private var requested: Intent? = null
+    private var restoredTab: BrowserPage? = null
+    private var clearBackStack = false
+    private var readyForInput = false
     private lateinit var cursor: CursorView
     private lateinit var progress: ProgressBar
     private lateinit var fullscreen: FrameLayout
@@ -84,11 +94,7 @@ class MainActivity : Activity(), RemoteControl.Target {
     private lateinit var address: EditText
     private lateinit var hint: TextView
     private lateinit var chipStar: TextView
-    private lateinit var chipAds: TextView
-    private lateinit var chipDesktop: TextView
-    private lateinit var chipEngine: TextView
     private lateinit var chipFocus: TextView
-    private lateinit var chipLite: TextView
     private lateinit var chipPlayer: TextView
     private val media = MediaCatalog()
     private val filters = Executors.newSingleThreadExecutor { r -> Thread(r, "page-filters").apply { isDaemon = true } }
@@ -177,6 +183,10 @@ class MainActivity : Activity(), RemoteControl.Target {
 
         web = findViewById(R.id.web)
         webNetwork=WebNetworkBinding(web)
+        profiles = BrowserProfileReader(this)
+        playback = BrowserPlayback(this, web)
+        web.isSaveEnabled = false // Restore WebView state only after checking its profile.
+        web.alpha = 0f
         cursor = findViewById(R.id.cursor)
         progress = findViewById(R.id.progress)
         fullscreen = findViewById(R.id.fullscreen)
@@ -184,20 +194,14 @@ class MainActivity : Activity(), RemoteControl.Target {
         address = findViewById(R.id.address)
         hint = findViewById(R.id.hint)
         chipStar = findViewById(R.id.chip_star)
-        chipAds = findViewById(R.id.chip_ads)
-        chipDesktop = findViewById(R.id.chip_desktop)
-        chipEngine = findViewById(R.id.chip_engine)
         chipFocus = findViewById(R.id.chip_focus)
-        chipLite = findViewById(R.id.chip_lite)
         chipPlayer = findViewById(R.id.chip_player)
 
         setupWeb()
         setupToolbar()
 
-        val external = if (savedInstanceState == null) externalUrl(intent) else null
-        val restored = if (external == null) savedInstanceState?.getBundle("web_state")?.let { web.restoreState(it) } else null
-        if (restored == null) load(external ?: savedInstanceState?.getString("url") ?: HOME)
-        else web.url?.let { track(it) }
+        savedBrowser = savedInstanceState
+        if (savedInstanceState == null) requested = intent
 
         val launches = store.launches
         store.launches = launches + 1
@@ -207,7 +211,58 @@ class MainActivity : Activity(), RemoteControl.Target {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        externalUrl(intent)?.let { externalNavigationPending=true; load(it) }
+        if (externalUrl(intent) != null) {
+            requested = intent
+            if (readyForInput && resumed) openRequestedPage()
+        }
+    }
+
+    private fun openRequestedPage(): Boolean {
+        val request = requested ?: return false
+        requested = null
+        val url = externalUrl(request) ?: return false
+        externalNavigationPending = true
+        playback.external(request, url)
+        if (toolbarOpen) hideToolbar()
+        load(url)
+        return true
+    }
+
+    private fun bindProfile(scope: String?) {
+        if (!resumed || !webAlive || isFinishing || isDestroyed) return
+        val previous = session
+        val changed = previous != null && previous.scope != scope
+        if (previous == null || changed) {
+            session = BrowserSession(this, scope)
+            if (changed) {
+                playback.clear()
+                if (toolbarOpen) hideToolbar()
+                exitFullscreen()
+                web.stopLoading()
+                clearBackStack = true
+                restoredTab = null
+                media.clear()
+            }
+        }
+        readyForInput = true
+        val saved = savedBrowser?.takeIf { scope != null && it.getString("scope") == scope && session?.remember == true }
+        savedBrowser = null
+        val external = openRequestedPage()
+        if (firstStart && !external) {
+            saved?.getString("url")?.let { applySite(it) }
+            val restored = saved?.getBundle("web_state")?.let { web.restoreState(it) }
+            if (restored == null) load(saved?.getString("url") ?: HOME)
+            else web.url?.let {
+                track(it)
+                session?.tabs?.entries?.find { page -> page.url == it }?.let { page -> session?.resume(page) }
+            }
+        } else if (changed && !external) load(HOME)
+        firstStart = false
+        if (!changed) {
+            web.alpha = 1f
+            if (onHome) renderHome()
+        }
+        resumeBrowser()
     }
 
     private fun currentProtectionState() = ProtectionState(
@@ -221,6 +276,12 @@ class MainActivity : Activity(), RemoteControl.Target {
         resumed = true
         if (webAlive) {
             web.onResume()
+            profiles.read(::bindProfile)
+        }
+    }
+
+    private fun resumeBrowser() {
+        if (webAlive) {
             val next = currentProtectionState()
             if (protectionState != null && protectionState != next) {
                 adBlock=store.adBlock; AdBlock.clearCaches(); installStartScript(); refreshChips()
@@ -228,7 +289,6 @@ class MainActivity : Activity(), RemoteControl.Target {
             }
             protectionState=next
             externalNavigationPending=false
-            if (onHome) renderHome()
             web.evaluateJavascript("window.momiji&&window.momiji.setActive(true)", null)
             setPointerMode(pointerMode, force = true)
             web.removeCallbacks(mediaPoll)
@@ -239,6 +299,15 @@ class MainActivity : Activity(), RemoteControl.Target {
 
     override fun onPause() {
         resumed = false
+        readyForInput = false
+        profiles.cancel()
+        optionsDialog?.dismiss()
+        tabMenu?.dismiss()
+        playback.dismiss()
+        if (webAlive) {
+            if (!onHome && !pageFailed) session?.saveScroll(web.url, web.scrollY)
+            web.alpha = 0f
+        }
         closeDrmPrompt()
         RemoteControl.detach(this)
         resetHeld()
@@ -257,6 +326,7 @@ class MainActivity : Activity(), RemoteControl.Target {
         resetHeld()
         hint.removeCallbacks(hideHint)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) { startScript?.remove(); shieldScripts.forEach { it.remove() } }
+        profiles.close()
         filters.shutdownNow()
         ServiceWorkerController.getInstance().setServiceWorkerClient(null)
         if (webAlive) {
@@ -269,6 +339,8 @@ class MainActivity : Activity(), RemoteControl.Target {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        if (session?.remember != true) return
+        outState.putString("scope", session?.scope)
         lastUrl?.let { outState.putString("url", it) }
         if (webAlive) Bundle().also { web.saveState(it); outState.putBundle("web_state", it) }
     }
@@ -330,6 +402,10 @@ class MainActivity : Activity(), RemoteControl.Target {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == BrowserPlayback.REQUEST && resultCode == RESULT_FIRST_USER) {
+            if (webAlive) playback.refreshPage()?.let { requested = Intent(Intent.ACTION_VIEW, Uri.parse(it)) }
+            return
+        }
         if (requestCode != REQ_VOICE || resultCode != RESULT_OK) return
         val text = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return
         go(text)
@@ -344,8 +420,8 @@ class MainActivity : Activity(), RemoteControl.Target {
         s.javaScriptEnabled = true
         s.domStorageEnabled = true
         s.cacheMode = WebSettings.LOAD_DEFAULT
-        s.loadsImagesAutomatically = !store.liteMode
-        s.blockNetworkImage = store.liteMode
+        s.loadsImagesAutomatically = true
+        s.blockNetworkImage = false
         s.mediaPlaybackRequiresUserGesture = false
         s.useWideViewPort = true
         s.loadWithOverviewMode = true
@@ -434,6 +510,15 @@ class MainActivity : Activity(), RemoteControl.Target {
         return app.momiji.net.FilterRequest(request.url.toString(),initiator,type)
     }
 
+    private fun applySite(url: String, force: Boolean = false) {
+        if (!store.selectSite(url) && !force) return
+        val lite = store.site != null && store.liteMode
+        web.settings.blockNetworkImage = lite
+        web.settings.loadsImagesAutomatically = !lite
+        applyUa()
+        installStartScript()
+    }
+
     private fun applyUa() {
         web.settings.userAgentString = if (store.desktop) desktopUa() else defaultUa
     }
@@ -455,31 +540,10 @@ class MainActivity : Activity(), RemoteControl.Target {
         }
         onClick(R.id.btn_voice) { voice() }
         onClick(R.id.chip_back) { if (web.canGoBack()) web.goBack(); hideToolbar() }
-        onClick(R.id.chip_forward) { if (web.canGoForward()) web.goForward(); hideToolbar() }
-        onClick(R.id.chip_reload) { web.reload(); hideToolbar() }
-        onClick(R.id.chip_home) { load(HOME); hideToolbar() }
-        onClick(R.id.chip_zoom_out) { web.zoomOut() }
-        onClick(R.id.chip_zoom_in) { web.zoomIn() }
+        onClick(R.id.chip_home) { saveCurrentTab(); load(HOME); hideToolbar() }
+        onClick(R.id.chip_tabs) { showTabs() }
+        onClick(R.id.chip_more) { showMore() }
         onClick(R.id.chip_star) { toggleStar() }
-        onClick(R.id.chip_ads) {
-            store.adBlock = !store.adBlock
-            adBlock = store.adBlock
-            protectionState = protectionState?.copy(adBlock = adBlock)
-            installStartScript()
-            refreshChips()
-            web.reload()
-        }
-        onClick(R.id.chip_protection) { startActivity(Intent(this,NetworkSettingsActivity::class.java).putExtra("page",documentUrl)) }
-        onClick(R.id.chip_desktop) {
-            store.desktop = !store.desktop
-            applyUa()
-            refreshChips()
-            web.reload()
-        }
-        onClick(R.id.chip_engine) {
-            store.engine = if (store.engine == "yandex") "google" else "yandex"
-            refreshChips()
-        }
         onClick(R.id.chip_focus) {
             store.focusMode = !store.focusMode
             setPointerMode(!onHome && !store.focusMode, force = true)
@@ -488,21 +552,7 @@ class MainActivity : Activity(), RemoteControl.Target {
             hideToolbar()
             say(getString(if (store.focusMode) R.string.focus_hint else R.string.cursor_hint), 4500)
         }
-        onClick(R.id.chip_lite) {
-            store.liteMode = !store.liteMode
-            web.settings.loadsImagesAutomatically = !store.liteMode
-            web.settings.blockNetworkImage = store.liteMode
-            refreshChips()
-            web.reload()
-            hideToolbar()
-        }
         onClick(R.id.chip_player) { openPlayer() }
-        onClick(R.id.chip_remote) { connectRemote() }
-        onClick(R.id.chip_effects) {
-            store.effects = !store.effects
-            if (onHome) renderHome()
-            refreshChips()
-        }
         pop(toolbar)
     }
 
@@ -523,46 +573,102 @@ class MainActivity : Activity(), RemoteControl.Target {
 
     private fun refreshChips() {
         val url = web.url
-        val page = url != null && url.startsWith("http")
+        val page = !onHome && url != null && url.startsWith("http")
         chipStar.isEnabled = page
         chipStar.setText(if (page && store.hasTile(url!!)) R.string.unstar else R.string.star)
+        chipFocus.setText(if (store.focusMode) R.string.focus_on else R.string.focus_off)
+        chipPlayer.isEnabled = media.snapshot().isNotEmpty()
+        chipPlayer.alpha = if (chipPlayer.isEnabled) 1f else .45f
+    }
+
+    private fun saveCurrentTab() {
+        if (webAlive && !onHome && !pageFailed) session?.saveScroll(web.url, web.scrollY)
+    }
+
+    private fun showTabs() {
+        val current = session ?: return
+        saveCurrentTab()
+        hideToolbar()
+        tabMenu = TabMenu(this, current, ::switchTab).also { it.show() }
+    }
+
+    private fun switchTab(page: BrowserPage?) {
+        val current = session ?: return
+        if (!readyForInput || !webAlive) return
+        if (page != null && page == current.tabs.active && page.url == web.url) return
+        playback.clear()
+        if (page == null) current.tabs.begin() else current.resume(page)
+        restoredTab = page
+        clearBackStack = true
+        load(page?.url ?: HOME)
+    }
+
+    private var optionsDialog: AlertDialog? = null
+
+    private fun showMore() {
+        val site = store.site
         val cut = blocked.get()
-        chipAds.text = when {
+        val ads = when {
             !store.adBlock -> getString(R.string.ads_off)
             cut > 0 -> getString(R.string.ads_on_count, cut)
             else -> getString(R.string.ads_on)
         }
-        chipDesktop.setText(if (store.desktop) R.string.desktop_on else R.string.desktop_off)
-        chipEngine.text = getString(R.string.engine, getString(if (store.engine == "yandex") R.string.engine_yandex else R.string.engine_google))
-        chipFocus.setText(if (store.focusMode) R.string.focus_on else R.string.focus_off)
-        chipLite.setText(if (store.liteMode) R.string.lite_on else R.string.lite_off)
-        chipPlayer.isEnabled = media.snapshot().isNotEmpty()
-        chipPlayer.alpha = if (chipPlayer.isEnabled) 1f else .45f
-        findViewById<TextView>(R.id.chip_effects).setText(if (store.effects) R.string.effects_on else R.string.effects_off)
+        val actions = mutableListOf<Pair<String, () -> Unit>>()
+        fun item(label: String, run: () -> Unit) { actions.add(label to run) }
+        item(getString(R.string.reload)) { web.reload(); hideToolbar() }
+        if (web.canGoForward()) item(getString(R.string.forward)) { web.goForward(); hideToolbar() }
+        item(getString(R.string.zoom_in)) { web.zoomIn() }
+        item(getString(R.string.zoom_out)) { web.zoomOut() }
+        item(getString(if (store.desktop) R.string.desktop_on else R.string.desktop_off)) {
+            store.desktop = !store.desktop
+            val before = web.settings.userAgentString
+            applyUa()
+            if (before == web.settings.userAgentString) web.reload()
+        }
+        item(getString(if (store.liteMode) R.string.lite_on else R.string.lite_off)) {
+            store.liteMode = !store.liteMode
+            applySite(documentUrl, true)
+            web.reload()
+        }
+        if (site != null) item(getString(R.string.site_defaults)) {
+            store.resetSite()
+            val before = web.settings.userAgentString
+            applySite(documentUrl, true)
+            refreshChips()
+            if (before == web.settings.userAgentString) web.reload()
+        }
+        item(ads) {
+            store.adBlock = !store.adBlock
+            adBlock = store.adBlock
+            protectionState = protectionState?.copy(adBlock = adBlock)
+            installStartScript()
+            web.reload()
+        }
+        item(getString(R.string.network_settings)) {
+            startActivity(Intent(this, NetworkSettingsActivity::class.java).putExtra("page", documentUrl))
+        }
+        val engine = if (store.engine == "yandex") R.string.engine_yandex else R.string.engine_google
+        item(getString(R.string.engine, getString(engine))) {
+            store.engine = if (store.engine == "yandex") "google" else "yandex"
+            if (onHome) renderHome()
+        }
+        item(getString(if (store.effects) R.string.effects_on else R.string.effects_off)) {
+            store.effects = !store.effects
+            if (onHome) renderHome()
+        }
+        item(getString(R.string.remote_title)) { connectRemote() }
+        optionsDialog = AlertDialog.Builder(this).setTitle(site ?: getString(R.string.browser_options))
+            .setItems(actions.map { it.first }.toTypedArray()) { _, which ->
+                if (site == store.site && webAlive && readyForInput) actions[which].second()
+            }.setNegativeButton(android.R.string.cancel, null).show()
     }
 
     private fun openPlayer() {
         val streams = media.snapshot()
         if (streams.isEmpty()) { say(getString(R.string.no_stream)); return }
-        fun play(stream: MediaCatalog.Stream) {
-            val epoch = pageEpoch
-            val page = web.url
-            web.evaluateJavascript("window.__momijiPage ? window.__momijiPage.state().playback : null") { raw ->
-                if (!webAlive || !resumed || epoch != pageEpoch || page != web.url) return@evaluateJavascript
-                val playback = runCatching { JSONObject(raw) }.getOrNull()
-                hideToolbar()
-                startActivity(Intent(this, PlayerActivity::class.java)
-                    .putExtra("url", stream.url).putExtra("referer", stream.referer ?: page)
-                    .putExtra("page",page).putExtra("title",titleOf(page ?: stream.url))
-                    .putExtra("web_position", ((playback?.optDouble("position", -1.0) ?: -1.0) * 1000).toLong())
-                    .putExtra("web_duration", ((playback?.optDouble("duration", -1.0) ?: -1.0) * 1000).toLong())
-                    .putExtra("ua", web.settings.userAgentString))
-            }
-        }
-        if (streams.size == 1) play(streams[0])
-        else AlertDialog.Builder(this).setTitle(R.string.choose_stream)
-            .setItems(streams.map { it.label }.toTypedArray()) { _, which -> play(streams[which]) }
-            .setNegativeButton(android.R.string.cancel, null).show()
+        val epoch = pageEpoch
+        playback.choose(streams, titleOf(web.url ?: streams.first().url),
+            { webAlive && readyForInput && resumed && epoch == pageEpoch }, ::hideToolbar)
     }
 
     private fun connectRemote() {
@@ -643,7 +749,7 @@ class MainActivity : Activity(), RemoteControl.Target {
                 }
                 "command" -> when (val command = e.optString("command")) {
                     "back" -> if (toolbarOpen) hideToolbar() else back()
-                    "home" -> { hideToolbar(); load(HOME) }
+                    "home" -> { saveCurrentTab(); hideToolbar(); load(HOME) }
                     "menu" -> showToolbar(false)
                     "play_pause", "seek_back", "seek_forward" ->
                         web.evaluateJavascript("window.__momijiPage&&window.__momijiPage.media('$command')", null)
@@ -654,7 +760,7 @@ class MainActivity : Activity(), RemoteControl.Target {
 
     private fun toggleStar() {
         val url = web.url ?: return
-        if (!url.startsWith("http")) return
+        if (onHome || !url.startsWith("http")) return
         if (store.hasTile(url)) {
             store.removeTile(url)
             say(getString(R.string.unstarred))
@@ -743,7 +849,8 @@ class MainActivity : Activity(), RemoteControl.Target {
         webNetwork.apply { okay ->
             if(!webAlive || version!=navigationVersion) return@apply
             if(!okay) { say("Этот WebView не поддерживает прокси или он недоступен. Отключи обход в настройках сети Momiji.",7000); return@apply }
-            if(url.startsWith(HOME) || !adBlock) web.loadUrl(url)
+            applySite(url)
+            if(url == HOME || !adBlock) web.loadUrl(url)
             else filters.execute {
                 var ready=false
                 while(!ready && !Thread.currentThread().isInterrupted) ready=FilterRepository.awaitReady() && FilterRepository.awaitIdle()
@@ -772,7 +879,7 @@ class MainActivity : Activity(), RemoteControl.Target {
     }
 
     private fun track(url: String) {
-        val home = url.startsWith(HOME)
+        val home = url == HOME
         val changed = home != onHome
         onHome = home
         lastUrl = url
@@ -784,16 +891,31 @@ class MainActivity : Activity(), RemoteControl.Target {
     }
 
     private fun renderHome() {
-        val data = JSONObject()
+        if (!webAlive || !readyForInput || !onHome || web.url != HOME) return
+        val current = session ?: return
+        val data = current.homeData()
             .put("tiles", Store.json(store.tiles))
-            .put("recent", Store.json(store.recent.take(8)))
             .put("engine", store.engine)
             .put("reducedMotion", !store.effects || getSystemService(ActivityManager::class.java).isLowRamDevice)
         web.evaluateJavascript("window.momiji&&momiji.render($data)", null)
     }
 
     private fun command(uri: Uri) {
+        val current = session ?: return
+        if (!readyForInput || web.url != HOME) return
         when (uri.host) {
+            "resume" -> if (current.remember) current.tabs.last?.let(::switchTab)
+            "forget" -> uri.getQueryParameter("url")?.let { current.forget(it); renderHome() }
+            "clear-recent" -> { current.clear(); web.clearHistory(); renderHome() }
+            "remember" -> {
+                when (uri.getQueryParameter("enabled")) {
+                    "0" -> current.setRemember(false)
+                    "1" -> current.setRemember(true)
+                    else -> return
+                }
+                web.clearHistory()
+                renderHome()
+            }
             "search" -> showToolbar(true)
             "voice" -> voice()
             "agent" -> startActivity(Intent(this, SetupActivity::class.java))
@@ -862,6 +984,7 @@ class MainActivity : Activity(), RemoteControl.Target {
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val code = e.keyCode
+        if (!readyForInput && (isOk(code) || code == KeyEvent.KEYCODE_MENU || code == KeyEvent.KEYCODE_SEARCH)) return true
         val up = e.action == KeyEvent.ACTION_UP
         if (okLong && isOk(code)) {
             if (up) okLong = false
@@ -1092,7 +1215,7 @@ class MainActivity : Activity(), RemoteControl.Target {
         val now = SystemClock.uptimeMillis()
         when {
             web.canGoBack() -> web.goBack()
-            !onHome -> load(HOME)
+            !onHome -> { saveCurrentTab(); load(HOME) }
             now - lastBack < 2000 -> finish()
             else -> {
                 lastBack = now
@@ -1128,7 +1251,7 @@ class MainActivity : Activity(), RemoteControl.Target {
                 }
                 "about", "data", "blob", "javascript", "file" -> false
                 "momiji" -> {
-                    if (onHome) command(uri)
+                    if (onHome && request.isForMainFrame) command(uri)
                     true
                 }
                 // Like Chrome, a page may hand off to another app only from a user gesture,
@@ -1150,6 +1273,7 @@ class MainActivity : Activity(), RemoteControl.Target {
             drmAskedOnPage = false
             historyIndex = -1
             documentUrl=url
+            applySite(url)
             CookieManager.getInstance().setAcceptThirdPartyCookies(web,!(adBlock && protection.blockThirdPartyCookies && !protection.siteAllowed(Uri.parse(url).host.orEmpty())))
             pageEpoch++
             mediaPollDelay = 2000L
@@ -1190,10 +1314,23 @@ class MainActivity : Activity(), RemoteControl.Target {
         }
 
         override fun onPageFinished(view: WebView, url: String) {
-            if (url.startsWith(HOME)) {
+            if (!webAlive || url != view.url) return
+            if (clearBackStack) {
+                view.clearHistory()
+                clearBackStack = false
+            }
+            if (readyForInput) view.alpha = 1f
+            val restore = restoredTab?.takeIf { it.url == url }
+            restoredTab = null
+            if (url == HOME) {
                 renderHome()
-            } else if (url.startsWith("http") && !pageFailed) {
-                store.pushRecent(Tile(titleOf(url), url))
+            } else if (url.startsWith("http") && !pageFailed && readyForInput) {
+                val y = restore?.scroll ?: view.scrollY
+                session?.visit(titleOf(url), url, y)
+                if (restore != null && y > 0) view.post {
+                    if (webAlive && view.url == url && readyForInput) view.scrollTo(0, y)
+                }
+                if (playback.hint(url)) say(getString(R.string.resume_in_player), 6500)
             }
             cleanUp(view, url)
         }

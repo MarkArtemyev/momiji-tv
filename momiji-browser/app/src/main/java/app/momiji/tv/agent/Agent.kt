@@ -1,25 +1,25 @@
 package app.momiji.tv.agent
 
 import android.os.Build
+import app.momiji.tv.R
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.atomic.AtomicInteger
 
 class Agent(private val service: AgentService, prefs: AgentPrefs) {
 
-    private val gemini = Gemini(prefs)
-    private val memory = ArrayDeque<Pair<String, String>>()
+    private val gemini by lazy { Gemini(prefs) }
+    private val memory = AgentConversation()
 
-    private val generation = AtomicInteger()
+    fun next(): Int = memory.next()
 
-    fun next(): Int = generation.incrementAndGet()
+    fun isCurrent(ticket: Int): Boolean = memory.isCurrent(ticket)
 
-    fun isCurrent(ticket: Int): Boolean = generation.get() == ticket
+    fun clear() = memory.clear()
 
-    fun run(command: String, ticket: Int) {
+    fun run(command: String, ticket: Int, cloud: AgentCommand.Cloud) {
         try {
             checkCurrent(ticket)
-            loop(command, ticket)
+            loop(command, ticket, cloud.screenshots)
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         } catch (e: ApiException) {
@@ -33,7 +33,7 @@ class Agent(private val service: AgentService, prefs: AgentPrefs) {
         if (!isCurrent(ticket) || Thread.currentThread().isInterrupted) throw InterruptedException()
     }
 
-    private fun loop(command: String, ticket: Int) {
+    private fun loop(command: String, ticket: Int, screenshots: Boolean) {
         val apps = service.launchableApps()
         val system = SYSTEM
             .replace("{device}", "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
@@ -41,17 +41,17 @@ class Agent(private val service: AgentService, prefs: AgentPrefs) {
             .replace("{apps}", apps.entries.joinToString("\n") { "- ${it.key}: ${it.value}" })
 
         val first = JSONArray().put(text("Команда пользователя: $command"))
-        if (memory.isNotEmpty()) {
-            first.put(text("Предыдущие команды и ответы:\n" + memory.joinToString("\n") { "- ${it.first} -> ${it.second}" }))
+        val previous = memory.snapshot()
+        if (previous.isNotEmpty()) {
+            first.put(text("Предыдущие команды и ответы:\n" + previous.joinToString("\n") { "- ${it.first} -> ${it.second}" }))
         }
         first.put(text(screenNote(apps)))
-        first.put(screen())
+        first.put(screen(ticket, screenshots))
         val contents = JSONArray().put(JSONObject().put("role", "user").put("parts", first))
         var idle = 0
 
         repeat(MAX_STEPS) {
             checkCurrent(ticket)
-            service.status("Думаю…", ticket)
             val reply = gemini.ask(system, contents)
             checkCurrent(ticket)
             contents.put(JSONObject().put("role", "model").put("parts", JSONArray().put(text(reply.toString()))))
@@ -72,8 +72,7 @@ class Agent(private val service: AgentService, prefs: AgentPrefs) {
             if (reply.optBoolean("done")) {
                 val say = reply.optString("say").trim()
                 service.finish(say, ticket)
-                memory.addLast(command to say)
-                while (memory.size > 3) memory.removeFirst()
+                memory.remember(ticket, command, say)
                 return
             }
 
@@ -82,19 +81,24 @@ class Agent(private val service: AgentService, prefs: AgentPrefs) {
                 service.finish("Не понял, что делать дальше.", ticket)
                 return
             }
+            if (it == MAX_STEPS - 1) return@repeat
             Thread.sleep(if (slow) 2500 else 900)
             dropImages(contents)
             val next = JSONArray()
                 .put(text("Результаты действий:\n" + results.ifEmpty { listOf("ничего не делал") }.joinToString("\n")))
                 .put(text(screenNote(apps)))
-                .put(screen())
+                .put(screen(ticket, screenshots))
             contents.put(JSONObject().put("role", "user").put("parts", next))
         }
         service.finish("Не получилось, остановился.", ticket)
     }
 
-    private fun screen(): JSONObject {
-        val jpeg = service.screenshot() ?: return text("Скриншот сейчас недоступен (возможно, защищённое видео).")
+    private fun screen(ticket: Int, screenshots: Boolean): JSONObject {
+        checkCurrent(ticket)
+        val jpeg = if (screenshots) service.screenshot() else null
+        checkCurrent(ticket)
+        service.status(service.getString(if (jpeg == null) R.string.agent_cloud_text else R.string.agent_cloud_image), ticket)
+        if (jpeg == null) return text("Снимка экрана нет. Не угадывай содержимое экрана и расположение кнопок.")
         return JSONObject().put("inlineData", JSONObject().put("mimeType", "image/jpeg").put("data", jpeg))
     }
 
@@ -137,7 +141,7 @@ class Agent(private val service: AgentService, prefs: AgentPrefs) {
 
         val SYSTEM = """Ты голосовой пульт телевизора. Телевизор: Android TV ({device}). Пользователь говорит по-русски, его речь уже переведена в текст и может содержать ошибки распознавания.
 
-Каждый ход ты получаешь команду, скриншот экрана и название открытого приложения. Отвечай строго JSON по схеме:
+Каждый ход ты получаешь команду, название открытого приложения и, если доступен, снимок экрана. Если снимков нет, не угадывай содержимое экрана и не выбирай элементы вслепую. Отвечай строго JSON по схеме:
 - heard: команда пользователя, исправленная, если распознавание явно ошиблось;
 - thought: одна-две фразы о том, что на экране и что ты делаешь;
 - actions: действия по порядку, можно пустой список;

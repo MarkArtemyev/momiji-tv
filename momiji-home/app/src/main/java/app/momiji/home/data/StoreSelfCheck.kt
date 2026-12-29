@@ -202,6 +202,24 @@ object StoreSelfCheck {
                     history.clear(main.id)
                     check(history.list(main.id,unfinishedOnly=false).isEmpty() && history.list(other.id).size == 1)
                 }
+                test("episode_bookmarks_and_legacy_migration_are_profile_local") {
+                    val one="a".repeat(64)
+                    val two="b".repeat(64)
+                    history.save(main.id,"Сериал",page,120_000,1_800_000)
+                    val old=checkNotNull(history.find(main.id,page))
+                    history.save(main.id,"Эпизод 2",page,250_000,2_000_000,contentId=two)
+                    check(history.find(main.id,page) == old && history.find(main.id,page,one) == null)
+                    history.save(main.id,"Эпизод 1",page,140_000,1_800_000,contentId=one,legacyUpdated=old.updated)
+                    check(history.find(main.id,page) == null)
+                    check(history.find(main.id,page,one)?.position == 140_000L)
+                    check(history.find(main.id,page,two)?.position == 250_000L)
+                    check(history.list(main.id).map { it.contentId }.toSet() == setOf(one,two))
+                    history.forget(main.id,page,one,0)
+                    check(history.list(main.id).single().contentId == two)
+                    check(history.find(other.id,page)?.position == 600_000L)
+                    check(runCatching { history.save(main.id,"Не тот ключ",page,100_000,300_000,contentId="token") }.isFailure)
+                    history.clear(main.id)
+                }
                 test("watch_validation_and_bounded_retention") {
                     check(!WatchHistory.validPage("javascript:alert(1)"))
                     check(!WatchHistory.validPage("file:///data/secret"))

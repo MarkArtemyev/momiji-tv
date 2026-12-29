@@ -121,5 +121,7 @@ fun main() {
     }
 
     playbackChecks { name, action -> test(name, action) }
+    tabChecks { name, action -> test(name, action) }
+    agentChecks { name, action -> test(name, action) }
     println("DISPLAY_PASSED=$passed")
 }

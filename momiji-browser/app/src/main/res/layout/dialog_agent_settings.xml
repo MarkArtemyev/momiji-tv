@@ -16,6 +16,12 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:text="@string/agent_privacy_summary" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
             android:labelFor="@id/agent_edit_key"
             android:text="@string/agent_edit_key" />
 
@@ -28,6 +34,21 @@
             android:maxLength="512"
             android:saveEnabled="false"
             android:singleLine="true" />
+
+        <Button
+            android:id="@+id/agent_remove_key"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/agent_remove_key"
+            android:textAllCaps="false" />
+
+        <CheckBox
+            android:id="@+id/agent_screenshots"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:minHeight="48dp"
+            android:text="@string/agent_share_images" />
 
         <TextView
             android:layout_width="match_parent"

@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="browser_tabs">Вкладки</string>
+    <string name="browser_more">Ещё</string>
+    <string name="browser_options">Настройки браузера</string>
+    <string name="network_settings">Сеть и защита</string>
+    <string name="site_defaults">Сбросить вид и управление для сайта</string>
+    <string name="resume_in_player">Когда видео загрузится, выбери «Видеоплеер», чтобы продолжить просмотр.</string>
+    <string name="other_stream">Сохранённый поток не найден. Какое видео открыть?</string>
     <string name="app_name">Momiji</string>
     <string name="address_hint">Найти или ввести адрес</string>
     <string name="voice">Голосовой поиск</string>
@@ -22,7 +29,7 @@
     <string name="engine_yandex">Яндекс</string>
     <string name="starred">Добавил на главную</string>
     <string name="unstarred">Убрал с главной</string>
-    <string name="hint_controls">Стрелки двигают курсор · ОК нажимает · зажми ОК, чтобы открыть меню</string>
+    <string name="hint_controls">Стрелки выбирают · ОК открывает · удерживай ОК для меню</string>
     <string name="press_back_again">Нажми «Назад» ещё раз, чтобы выйти</string>
     <string name="no_downloads">Скачивать файлы я пока не умею</string>
     <string name="no_voice">Голосовой ввод недоступен</string>
@@ -59,9 +66,9 @@
     <string name="effects_off">Эффекты: выкл.</string>
 
     <string name="agent_label">Momiji · пульт ИИ</string>
-    <string name="agent_description">Голосовой помощник на Gemini: нажимает кнопки, открывает приложения и ищет по твоей команде. Видит экран, чтобы понимать, что нажимать.</string>
+    <string name="agent_description">Простые команды работают без снимков экрана. Для сложных команд пульт может отправлять снимки в Gemini и управлять приложениями.</string>
     <string name="agent_title">Пульт ИИ</string>
-    <string name="agent_subtitle">Зови Gemini кнопкой на пульте и говори, что сделать с телевизором.</string>
+    <string name="agent_subtitle">Управляй телевизором голосом. Для сложных команд можно подключить Gemini.</string>
     <string name="agent_service_on">✓ Служба включена</string>
     <string name="agent_service_off">✗ Служба выключена: нажми «Включить службу», найди Momiji · пульт ИИ и включи</string>
     <string name="agent_key_set">✓ Ключ Gemini задан</string>

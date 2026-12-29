@@ -8,7 +8,9 @@ from pathlib import Path
 import re
 import subprocess
 from threading import Event, Thread
+from time import monotonic, sleep
 from uuid import uuid4
+import xml.etree.ElementTree as ET
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -79,6 +81,25 @@ def main():
                 if not received.wait(30):
                     raise RuntimeError("Browser did not load the local fixture.")
                 print("Browser loaded the local fixture.")
+                # A request alone is not a rendered page. Wait for onPageFinished and
+                # the real signed Home profile binding to persist both scoped records.
+                deadline = monotonic() + 25
+                while monotonic() < deadline:
+                    try:
+                        xml = adb("exec-out", "run-as", BROWSER, "cat", "shared_prefs/momiji.xml")
+                        prefs = {item.get("name"): item.text for item in ET.fromstring(xml).findall("string")}
+                        def stored(key):
+                            return any(entry.get("url", "").endswith(path)
+                                       for entry in json.loads(prefs.get(key) or "[]"))
+                        if any(key.startswith("recent.home.") and stored(key)
+                               and stored("tabs." + key[len("recent."):]) for key in prefs):
+                            print("Browser saved the page and tab for the same Home profile.")
+                            break
+                    except (subprocess.CalledProcessError, ET.ParseError, json.JSONDecodeError):
+                        pass
+                    sleep(.4)
+                else:
+                    raise RuntimeError("Page did not reach the active Home profile's history and tabs.")
             finally:
                 adb("reverse", "--remove", endpoint)
         finally:

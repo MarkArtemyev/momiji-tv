@@ -20,13 +20,24 @@ class AgentPrefs(context: Context) {
     val thinking: String
         get() = prefs.getString("thinking", "medium") ?: "medium"
 
-    fun saveSettings(key: String, model: String, fallback: String, thinking: String) {
+    // Preserve existing setups. New users choose screen sharing when they add a key.
+    val screenshots: Boolean
+        get() = prefs.getBoolean("screenshots", key.isNotBlank())
+
+    fun saveSettings(key: String, model: String, fallback: String, thinking: String, screenshots: Boolean) {
         val edit = prefs.edit()
             .putString("model", model.trim())
             .putString("fallback", fallback.trim())
             .putString("thinking", thinking)
-        key.trim().takeIf { it.isNotEmpty() }?.let { edit.putString("key", it) }
+            .putBoolean("screenshots", screenshots)
+        key.trim().takeIf { it.isNotEmpty() && it != this.key }?.let {
+            edit.putString("key", it).remove("exhausted")
+        }
         edit.apply()
+    }
+
+    fun removeKey() {
+        prefs.edit().remove("key").remove("exhausted").remove("screenshots").apply()
     }
 
     val chain: List<String>

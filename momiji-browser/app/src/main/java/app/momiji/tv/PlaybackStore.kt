@@ -27,7 +27,7 @@ class PlaybackStore(context: Context, url: String) {
             val age = now - (all.optJSONObject(id)?.optLong("at") ?: 0L)
             if (age !in 0..MAX_AGE) all.remove(id)
         }
-        if (position >= 10_000 && duration > 0 && position < duration - 30_000) {
+        if (position >= PlaybackHandoff.MIN_PROGRESS_MS && duration > 0 && position < duration - 30_000) {
             all.put(key, JSONObject().put("position", position).put("at", now))
         } else {
             all.remove(key)

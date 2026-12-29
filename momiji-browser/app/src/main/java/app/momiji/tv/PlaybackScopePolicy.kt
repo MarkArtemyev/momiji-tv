@@ -9,12 +9,12 @@ object PlaybackScopePolicy {
     data class Snapshot(val scope: String?, val profile: String?, val page: String?, val position: Long)
     data class Request(val kind: RequestKind, val profile: String? = null)
     data class Decision(val scope: String, val useSession: Boolean, val restorePosition: Boolean) {
-        val localKey: String? get() = scope.takeUnless { it == DISABLED || it == PENDING }
+        val localKey: String? get() = scope.takeIf { standalone }
         val standalone: Boolean get() = scope.startsWith("standalone|")
     }
 
     fun profileScope(profile: String, page: String) = "profile|$profile|$page"
-    fun standaloneScope(source: String) = "standalone|$source"
+    fun standaloneScope(source: String) = "standalone|" + PlaybackIdentity.id(source)
 
     fun request(saved: Snapshot?, currentPage: String?): Request {
         if (saved == null) return Request(RequestKind.FRESH)
@@ -38,7 +38,8 @@ object PlaybackScopePolicy {
         }
         if (home == HomeState.ABSENT && request.kind in setOf(RequestKind.FRESH, RequestKind.STANDALONE, RequestKind.LEGACY)) {
             val scope = standaloneScope(source)
-            return Decision(scope, false, saved?.scope == scope || request.kind == RequestKind.LEGACY)
+            return Decision(scope, false, saved?.scope == scope || saved?.scope == "standalone|$source" ||
+                request.kind == RequestKind.LEGACY)
         }
         // An installed but inaccessible Home never falls back to a shared standalone history.
         // A captured profile also stays bound when Home disappears or that profile is deleted.

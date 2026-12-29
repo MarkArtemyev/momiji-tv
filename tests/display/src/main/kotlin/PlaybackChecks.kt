@@ -1,6 +1,10 @@
 import app.momiji.tv.MediaCatalog
 import app.momiji.tv.MediaOrigin
 import app.momiji.tv.PlaybackHandoff
+import app.momiji.tv.PlaybackIdentity
+import app.momiji.tv.PlaybackScopePolicy
+import app.momiji.tv.PlaybackScopePolicy.HomeState
+import app.momiji.tv.PlaybackScopePolicy.Snapshot
 
 fun playbackChecks(test: (String, () -> Unit) -> Unit) {
     test("new_episode_survives_full_stream_catalog") {
@@ -76,5 +80,62 @@ fun playbackChecks(test: (String, () -> Unit) -> Unit) {
         check(PlaybackHandoff.position(-1, 1_487_200, 1_487_200) == null)
         check(PlaybackHandoff.position(1_487_200, 1_487_200, 1_487_200) == null)
         check(PlaybackHandoff.position(560_000, 1_487_200, -1) == null)
+    }
+    val page = "https://watch.example/show"
+    val ep1 = "https://video.example/master.m3u8?season=1&episode=1&token=old"
+    val ep2 = ep1.replace("episode=1", "episode=2")
+    val refreshed = ep1.replace("token=old", "signature=new&expires=900")
+    test("content_keys_hide_temporary_signatures_and_preserve_episode_season_and_unknown_fields") {
+        val first = PlaybackIdentity.id(ep1)
+        check(first.matches(Regex("[a-f0-9]{64}")))
+        check(first == PlaybackIdentity.id(refreshed))
+        check(first == PlaybackIdentity.id("$refreshed&X-Amz-Signature=signed&X-Amz-Date=today"))
+        check(first != PlaybackIdentity.id(ep2))
+        check(first != PlaybackIdentity.id(ep1.replace("season=1", "season=2")))
+        check(first != PlaybackIdentity.id("$ep1&language=ja"))
+        val catalog = MediaCatalog()
+        catalog.capture(ep1); catalog.capture(ep2); catalog.capture(refreshed)
+        check(catalog.snapshot().map { it.contentId } == listOf(first, PlaybackIdentity.id(ep2)))
+        check(catalog.snapshot().first().label.startsWith("Сезон 1 · Эпизод 1"))
+    }
+    test("starting_web_player_cannot_erase_a_bookmark_or_override_home_continue") {
+        val saved = 1_920_456L
+        fun start(web: Long, home: Boolean = false) =
+            PlaybackHandoff.start(saved, 4_000_000, home, ep1, ep1, 1, web, 4_000_000)
+        check(start(0) == saved && start(4_000) == saved && start(39_000) == saved)
+        check(start(2_200_000, home = true) == saved)
+        check(start(2_200_000) == 2_200_000L)
+        check(!PlaybackHandoff.shouldSave(0, false) && !PlaybackHandoff.shouldSave(9_999, false))
+        check(PlaybackHandoff.shouldSave(3_000, true) && PlaybackHandoff.shouldSave(10_000, false))
+    }
+    test("equal_duration_never_transfers_between_distinct_known_sources") {
+        fun start(source: String?, choices: Int, duration: Long = 1_800_000) =
+            PlaybackHandoff.start(0, 1_800_000, false, ep1, source, choices, 300_000, duration)
+        check(start(ep2, 1) == 0L && start(ep2, 2) == 0L)
+        check(start(null, 2) == 0L && start("", 1) == 300_000L)
+        check(start(ep1, 2) == 300_000L && start(refreshed, 2) == 300_000L)
+        check(start(ep1, 1, 1_806_000) == 0L)
+    }
+    test("standalone_progress_survives_signature_changes_and_old_scope_migration") {
+        val policy = PlaybackScopePolicy
+        fun restore(saved: Snapshot, source: String) =
+            policy.decide(policy.request(saved, page), saved, source, page, HomeState.ABSENT, null, null)
+        val modern = Snapshot(policy.standaloneScope(ep1), null, null, 300_000)
+        check(restore(modern, refreshed).restorePosition && !restore(modern, ep2).restorePosition)
+        check("token" !in modern.scope.orEmpty())
+        val legacy = Snapshot("standalone|$ep1", null, null, 300_000)
+        check(restore(legacy, ep1).restorePosition && !restore(legacy, ep2).restorePosition)
+    }
+    test("missing_home_or_a_new_profile_cannot_receive_a_captured_session") {
+        val policy = PlaybackScopePolicy
+        val saved = Snapshot(policy.profileScope("alice", page), "alice", page, 300_000)
+        val request = policy.request(saved, page)
+        fun decide(home: HomeState, profile: String?) =
+            policy.decide(request, saved, ep1, page, home, profile, page)
+        check(decide(HomeState.AVAILABLE,"alice").restorePosition)
+        for (decision in listOf(decide(HomeState.AVAILABLE,"bob"), decide(HomeState.ABSENT,null),
+            decide(HomeState.UNAVAILABLE,null))) {
+            check(!decision.restorePosition && !decision.useSession && decision.localKey == null)
+        }
     }
 }

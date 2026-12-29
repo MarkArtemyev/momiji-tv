@@ -19,6 +19,7 @@ import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
+import app.momiji.tv.R
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.Locale
@@ -95,10 +96,6 @@ class AgentService : AccessibilityService() {
     fun listen() {
         val ticket = cancelCommand()
         tts?.stop()
-        if (prefs.key.isBlank()) {
-            overlay.show("Сначала задай ключ Gemini: Momiji › Пульт ИИ", 6000)
-            return
-        }
         overlay.show("Слушаю…")
         val intent = Intent(this, VoiceActivity::class.java)
             .putExtra(VoiceActivity.COMMAND_TICKET, ticket)
@@ -112,18 +109,49 @@ class AgentService : AccessibilityService() {
             overlay.remove()
             return
         }
-        command(text)
+        // Let the recognizer give focus back to the TV before Back, OK or the arrows.
+        main.postDelayed({ if (agent.isCurrent(ticket)) command(text) }, 180)
     }
 
     fun command(text: String) {
         val ticket = cancelCommand()
         tts?.stop()
-        if (prefs.key.isBlank()) {
-            overlay.show("Сначала задай ключ Gemini: Momiji › Пульт ИИ", 6000)
+        val screenshots = prefs.screenshots && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+        when (val route = AgentCommand.route(text, prefs.key.isNotBlank(), screenshots)) {
+            is AgentCommand.Button -> pressLocal(route.key, text)
+            AgentCommand.MissingKey -> overlay.show(getString(R.string.agent_local_help), 6000)
+            is AgentCommand.Cloud -> {
+                overlay.show(getString(if (route.screenshots) R.string.agent_cloud_prepare else R.string.agent_cloud_text))
+                commandTask = worker.submit { agent.run(text, ticket, route) }
+            }
+        }
+    }
+
+    private fun pressLocal(key: String, text: String) {
+        if (key in DPAD && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            overlay.show(getString(R.string.agent_local_dpad), 3000)
             return
         }
-        overlay.show("» $text")
-        commandTask = worker.submit { agent.run(text, ticket) }
+        val accepted = try {
+            when (key) {
+                "silence", "unmute" -> {
+                    val action = if (key == "silence") AudioManager.ADJUST_MUTE else AudioManager.ADJUST_UNMUTE
+                    audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, action, AudioManager.FLAG_SHOW_UI)
+                    true
+                }
+                else -> press(key)
+            }
+        } catch (_: RuntimeException) { false }
+        val label = if (accepted) getString(R.string.agent_local_button, text.trim())
+            else getString(R.string.agent_local_unavailable)
+        overlay.show(label, if (accepted) 1400 else 3000)
+    }
+
+    fun clearConversation() {
+        cancelCommand()
+        agent.clear()
+        tts?.stop()
+        overlay.remove()
     }
 
     private fun cancelCommand(): Int {
@@ -273,8 +301,8 @@ class AgentService : AccessibilityService() {
         return "ок"
     }
 
-    private fun press(name: String) {
-        when (name) {
+    private fun press(name: String): Boolean {
+        return when (name) {
             "up" -> performGlobalAction(GLOBAL_ACTION_DPAD_UP)
             "down" -> performGlobalAction(GLOBAL_ACTION_DPAD_DOWN)
             "left" -> performGlobalAction(GLOBAL_ACTION_DPAD_LEFT)
@@ -283,10 +311,16 @@ class AgentService : AccessibilityService() {
             "back" -> performGlobalAction(GLOBAL_ACTION_BACK)
             "home" -> performGlobalAction(GLOBAL_ACTION_HOME)
             "sleep" -> performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
-            "volume_up" -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
-            "volume_down" -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
-            "mute" -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI)
-            else -> MEDIA[name]?.let { media(it) }
+            "volume_up", "volume_down", "mute" -> {
+                val action = when (name) {
+                    "volume_up" -> AudioManager.ADJUST_RAISE
+                    "volume_down" -> AudioManager.ADJUST_LOWER
+                    else -> AudioManager.ADJUST_TOGGLE_MUTE
+                }
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, action, AudioManager.FLAG_SHOW_UI)
+                true
+            }
+            else -> { media(MEDIA[name] ?: return false); true }
         }
     }
 

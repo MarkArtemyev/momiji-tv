@@ -15,9 +15,34 @@ class Store(context: Context) {
         get() = read("tiles") ?: DEFAULT_TILES
         set(value) = write("tiles", value)
 
-    var recent: List<Tile>
-        get() = read("recent") ?: emptyList()
-        set(value) = write("recent", value)
+    // The home screen edits the defaults. Web pages override only settings changed on that host.
+    var site: String? = null
+        private set
+    fun selectSite(url: String): Boolean {
+        val uri = Uri.parse(url)
+        val next = uri.host?.lowercase()?.takeIf {
+            uri.scheme in setOf("http", "https") && it.isNotBlank() && it != "appassets.androidplatform.net"
+        }
+        if (site == next) return false
+        site = next
+        return true
+    }
+
+    private fun option(name: String): Boolean {
+        val default = prefs.getBoolean(name, false)
+        return site?.let { prefs.getBoolean("site.$it.$name", default) } ?: default
+    }
+
+    private fun setOption(name: String, value: Boolean) {
+        prefs.edit().putBoolean(site?.let { "site.$it.$name" } ?: name, value).apply()
+    }
+
+    fun resetSite() {
+        val host = site ?: return
+        val edit = prefs.edit()
+        for (name in listOf("desktop", "focus_mode", "lite_mode")) edit.remove("site.$host.$name")
+        edit.apply()
+    }
 
     var engine: String
         get() = prefs.getString("engine", "google") ?: "google"
@@ -28,16 +53,16 @@ class Store(context: Context) {
         set(value) = prefs.edit().putBoolean("adblock", value).apply()
 
     var desktop: Boolean
-        get() = prefs.getBoolean("desktop", false)
-        set(value) = prefs.edit().putBoolean("desktop", value).apply()
+        get() = option("desktop")
+        set(value) = setOption("desktop", value)
 
     var focusMode: Boolean
-        get() = prefs.getBoolean("focus_mode", false)
-        set(value) = prefs.edit().putBoolean("focus_mode", value).apply()
+        get() = option("focus_mode")
+        set(value) = setOption("focus_mode", value)
 
     var liteMode: Boolean
-        get() = prefs.getBoolean("lite_mode", false)
-        set(value) = prefs.edit().putBoolean("lite_mode", value).apply()
+        get() = option("lite_mode")
+        set(value) = setOption("lite_mode", value)
 
     var effects: Boolean
         get() = prefs.getBoolean("effects", true)
@@ -57,17 +82,13 @@ class Store(context: Context) {
         tiles = tiles.filterNot { it.url == url }
     }
 
-    fun pushRecent(tile: Tile) {
-        val host = hostOf(tile.url)
-        recent = (listOf(tile) + recent.filterNot { hostOf(it.url) == host }).take(12)
-    }
-
     private fun read(key: String): List<Tile>? {
         val raw = prefs.getString(key, null) ?: return null
-        val arr = JSONArray(raw)
-        return (0 until arr.length()).map {
-            val o = arr.getJSONObject(it)
-            Tile(o.optString("title"), o.getString("url"))
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return null
+        return (0 until arr.length()).mapNotNull {
+            val o = arr.optJSONObject(it) ?: return@mapNotNull null
+            val url = o.optString("url")
+            if (Uri.parse(url).scheme in setOf("https", "http")) Tile(o.optString("title"), url) else null
         }
     }
 

@@ -16,6 +16,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -26,6 +27,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -35,6 +37,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommands
 import androidx.media3.ui.PlayerView
+import java.net.URI
 
 /** Optional native playback for discoverable HTTP media; the web player remains the fallback. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -60,6 +63,7 @@ class PlayerActivity : Activity(), RemoteControl.Target {
     private var foreground = false
     private var seekOnReady = true
     private var handoffPending = true
+    private var rewound = false
     private var preparedAt = 0L
     private var firstFrameMs = -1L
     private var bandwidthEstimate = 0L
@@ -80,15 +84,19 @@ class PlayerActivity : Activity(), RemoteControl.Target {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         handoffPending = state?.getBoolean("handoff_pending", true) ?: true
+        rewound = state?.getBoolean("rewound", false) ?: false
         val uri = Uri.parse(intent.getStringExtra("url").orEmpty())
         if (uri.scheme !in setOf("https", "http") || uri.host.isNullOrBlank()) { finish(); return }
         val page = intent.getStringExtra("page")
         val saved = state?.let { PlaybackScopePolicy.Snapshot(it.getString("playback_scope"),
             it.getString("captured_profile"),it.getString("captured_page"),it.getLong("position").coerceAtLeast(0)) }
         val request = PlaybackScopePolicy.request(saved,page)
+        val title = intent.getStringExtra("title").orEmpty()
+        val episode = runCatching { PlaybackIdentity.episodeLabel(URI(uri.toString())) }.getOrNull()
         homeHistory = HomeHistoryClient(this)
-        homeHistory.resolve(page,intent.getStringExtra("title").orEmpty(),request.profile,
-            captureActive=request.kind == PlaybackScopePolicy.RequestKind.FRESH) { result ->
+        homeHistory.resolve(page,if (episode != null) "$episode · $title" else title,request.profile,
+            captureActive=request.kind == PlaybackScopePolicy.RequestKind.FRESH,
+            contentId=PlaybackIdentity.id(uri.toString())) { result ->
             if (isDestroyed || isFinishing) return@resolve
             val decision=PlaybackScopePolicy.decide(request,saved,uri.toString(),page,result.home,
                 result.session?.profile,result.session?.page)
@@ -152,15 +160,18 @@ class PlayerActivity : Activity(), RemoteControl.Target {
         view.requestFocus()
     }
 
-    /** 0.2.1 used the raw stream hash. Migration is allowed only with Home truly absent. */
+    /** Previous versions hashed the complete URL, first without a scope and later with one.
+     *  Only look up these keys when Home is genuinely absent. */
     private fun migrateStandaloneProgress(source: String) {
         val target=progressStore ?: return
-        val old=PlaybackStore(this,source)
-        val previous=old.position()
-        if (target.position() == 0L && previous > 0) target.save(previous,Long.MAX_VALUE)
-        // Clear the old key even if the scoped key already exists: completion must never
-        // resurrect a stale legacy position on a future open.
-        old.clear()
+        for (key in listOf("standalone|$source", source)) {
+            val old=PlaybackStore(this,key)
+            val previous=old.position()
+            if (previous > 0) {
+                if (target.position() == 0L) target.save(previous,Long.MAX_VALUE)
+                old.clear()
+            }
+        }
     }
 
     override fun onStart() {
@@ -200,23 +211,42 @@ class PlayerActivity : Activity(), RemoteControl.Target {
                 })
                 p.addListener(object : Player.Listener {
                     override fun onIsPlayingChanged(isPlaying: Boolean) { view.keepScreenOn = isPlaying }
+                    override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                        if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                            rewound = newPosition.positionMs < PlaybackHandoff.MIN_PROGRESS_MS &&
+                                (rewound || oldPosition.positionMs >= PlaybackHandoff.MIN_PROGRESS_MS)
+                        }
+                    }
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (playbackState == Player.STATE_READY && seekOnReady) {
                             seekOnReady = false
+                            val session = historySession
+                            if (session != null && session.legacyUpdated > 0 &&
+                                !PlaybackHandoff.sameDuration(session.duration, p.duration)) {
+                                // This older entry may belong to a different episode on the same page.
+                                historySession = session.copy(legacyUpdated = 0, position = 0)
+                                if (handoffPending) position = 0
+                            }
                             if (handoffPending) {
-                                PlaybackHandoff.position(intent.getLongExtra("web_position", -1),
-                                    intent.getLongExtra("web_duration", -1), p.duration)?.let { position = it }
+                                val saved = position
+                                position = PlaybackHandoff.start(saved, p.duration, intent.getBooleanExtra("from_home", false),
+                                    stream, intent.getStringExtra("web_source"), intent.getIntExtra("web_choice_count", 1),
+                                    intent.getLongExtra("web_position", -1), intent.getLongExtra("web_duration", -1))
+                                if (foreground && saved > 0 && saved == position && p.isCurrentMediaItemSeekable && !p.isCurrentMediaItemLive) {
+                                    val time = android.text.format.DateUtils.formatElapsedTime(position / 1_000)
+                                    Toast.makeText(this@PlayerActivity, getString(R.string.playback_resume, time), Toast.LENGTH_SHORT).show()
+                                }
                                 handoffPending = false
                             }
                             if (!p.isCurrentMediaItemLive && p.isCurrentMediaItemSeekable &&
                                 position > 0 && p.duration > position) p.seekTo(position)
                         }
-                        if (playbackState == Player.STATE_ENDED) {
+                        if (playbackState == Player.STATE_ENDED && !seekOnReady && !p.isCurrentMediaItemLive) {
                             progressStore?.clear(); homeHistory.save(historySession,p.currentPosition,p.duration,ended=true)
                         }
                     }
                     override fun onPlayerError(error: PlaybackException) {
-                        showPlayerError()
+                        showPlayerError(error)
                     }
                 })
                 p.setMediaItem(MediaItem.Builder().setUri(stream)
@@ -253,7 +283,7 @@ class PlayerActivity : Activity(), RemoteControl.Target {
         foreground = true
         RemoteControl.attach(this)
         player?.playWhenReady = resumePlayback
-        if (player?.playerError != null) showPlayerError()
+        player?.playerError?.let(::showPlayerError)
         if (::root.isInitialized) { root.removeCallbacks(checkpoint); root.postDelayed(checkpoint, 30_000) }
     }
 
@@ -297,6 +327,7 @@ class PlayerActivity : Activity(), RemoteControl.Target {
         outState.putLong("position", if (seekOnReady) position else player?.currentPosition ?: position)
         outState.putBoolean("playing", if (foreground) player?.playWhenReady ?: resumePlayback else resumePlayback)
         outState.putBoolean("handoff_pending", handoffPending)
+        outState.putBoolean("rewound", rewound)
         outState.putString("playback_scope",playbackScope)
         outState.putString("captured_profile",capturedProfile)
         outState.putString("captured_page",capturedPage)
@@ -335,18 +366,38 @@ class PlayerActivity : Activity(), RemoteControl.Target {
 
     private fun saveProgress() {
         val p = player ?: return
-        if (!historyResolved || seekOnReady || p.isCurrentMediaItemLive || !p.isCurrentMediaItemSeekable || p.duration <= 0) return
+        if (!historyResolved || seekOnReady || p.isCurrentMediaItemLive || !p.isCurrentMediaItemSeekable ||
+            p.playbackState == Player.STATE_ENDED || p.duration <= 0 || !PlaybackHandoff.shouldSave(p.currentPosition, rewound)) return
         progressStore?.save(p.currentPosition, p.duration)
         homeHistory.save(historySession,p.currentPosition,p.duration)
     }
 
-    private fun showPlayerError() {
+    private fun showPlayerError(error: PlaybackException) {
         if (!foreground || isFinishing || errorShown) return
         errorShown = true
-        showDialog(AlertDialog.Builder(this).setTitle(R.string.player_error_title).setMessage(R.string.player_error)
-            .setPositiveButton(R.string.player_retry) { _, _ -> retryPlayback() }
-            .setNegativeButton(R.string.player_return) { _, _ -> finish() }
-            .setOnCancelListener { finish() }.create())
+        val status = generateSequence<Throwable>(error) { it.cause }.take(8)
+            .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
+        val message = when {
+            status in setOf(401, 403, 404, 410) -> R.string.playback_expired
+            status != null && status >= 500 -> R.string.playback_server
+            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> R.string.playback_network
+            error.errorCode in PlaybackException.ERROR_CODE_DRM_UNSPECIFIED..PlaybackException.ERROR_CODE_DRM_LICENSE_EXPIRED ->
+                R.string.playback_drm
+            error.errorCode in PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ||
+                error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+                error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED -> R.string.playback_format
+            else -> R.string.player_error
+        }
+        val dialog = AlertDialog.Builder(this).setTitle(R.string.player_error_title).setMessage(message)
+            .setNegativeButton(R.string.player_return) { _, _ -> finish() }.setOnCancelListener { finish() }
+        if (message == R.string.playback_expired) {
+            dialog.setPositiveButton(R.string.playback_reload) { _, _ -> setResult(RESULT_FIRST_USER); finish() }
+            dialog.setNeutralButton(R.string.player_retry) { _, _ -> retryPlayback() }
+        } else {
+            dialog.setPositiveButton(R.string.player_retry) { _, _ -> retryPlayback() }
+        }
+        showDialog(dialog.create())
     }
 
     private fun retryPlayback() {
@@ -428,7 +479,13 @@ class PlayerActivity : Activity(), RemoteControl.Target {
             .setItems(arrayOf(getString(R.string.video_quality), getString(R.string.video_restart), getString(R.string.video_stats))) { _, choice ->
                 when (choice) {
                     0 -> showQuality()
-                    1 -> { progressStore?.clear(); homeHistory.forget(historySession); position = 0L; player?.seekToDefaultPosition() }
+                    1 -> {
+                        handoffPending = false
+                        progressStore?.clear()
+                        homeHistory.forget(historySession)
+                        position = 0L
+                        player?.seekToDefaultPosition()
+                    }
                     2 -> showStats()
                 }
             }.setNegativeButton(android.R.string.cancel, null).create())

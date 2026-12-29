@@ -10,7 +10,13 @@ import java.util.concurrent.Executors
 
 /** Optional companion IPC. The profile is captured once when playback begins. */
 class HomeHistoryClient(context: Context) {
-    data class Session(val profile: String, val page: String, val title: String, val position: Long)
+    data class Session(val profile: String, val page: String, val title: String, val position: Long,
+        val contentId: String, val duration: Long, val legacyUpdated: Long) {
+        fun data() = Bundle().apply {
+            putString("profile",profile); putString("page",page)
+            putString("contentId",contentId); putLong("legacyUpdated",legacyUpdated)
+        }
+    }
     data class Resolution(val home: PlaybackScopePolicy.HomeState, val session: Session? = null)
     private val app=context.applicationContext
     private val resolver=context.applicationContext.contentResolver
@@ -22,7 +28,7 @@ class HomeHistoryClient(context: Context) {
     }
     /** capturedProfile is an explicit binding, never a hint to fall back to the active profile. */
     fun resolve(page: String?, title: String, capturedProfile: String? = null, captureActive: Boolean = true,
-        callback: (Resolution) -> Unit) {
+        contentId: String = "", callback: (Resolution) -> Unit) {
         if (closed) return
         var delivered=false
         val timeout=Runnable { if (!closed && !delivered) { delivered=true; callback(Resolution(PlaybackScopePolicy.HomeState.UNAVAILABLE)) } }
@@ -44,9 +50,13 @@ class HomeHistoryClient(context: Context) {
                 if (!id.matches(Regex("[A-Za-z0-9_-]{1,64}"))) return@runCatching Resolution(PlaybackScopePolicy.HomeState.UNAVAILABLE)
                 // lookup validates that this exact profile still exists. A missing/deleted profile
                 // is not replaced with whichever other profile is currently active.
-                val progress=resolver.call(HOME,"lookup",null,Bundle().apply { putString("profile",id); putString("page",page) })
+                val progress=resolver.call(HOME,"lookup",null,Bundle().apply {
+                    putString("profile",id); putString("page",page); putString("contentId",contentId)
+                })
                     ?: return@runCatching Resolution(PlaybackScopePolicy.HomeState.UNAVAILABLE)
-                Resolution(PlaybackScopePolicy.HomeState.AVAILABLE,Session(id,page,title.take(200),progress.getLong("position",0).coerceAtLeast(0)))
+                Resolution(PlaybackScopePolicy.HomeState.AVAILABLE,Session(id,page,title.take(200),
+                    progress.getLong("position",0).coerceAtLeast(0),contentId,progress.getLong("duration",0),
+                    progress.getLong("legacyUpdated",0)))
             }.getOrElse { Resolution(PlaybackScopePolicy.HomeState.UNAVAILABLE) }
             main.post {
                 main.removeCallbacks(timeout)
@@ -56,15 +66,15 @@ class HomeHistoryClient(context: Context) {
     }
     fun save(session: Session?, position: Long, duration: Long, ended: Boolean=false) {
         if (closed || session == null || duration <= 0) return
-        val data=Bundle().apply {
-            putString("profile",session.profile); putString("page",session.page); putString("title",session.title)
+        val data=session.data().apply {
+            putString("title",session.title)
             putLong("position",position.coerceIn(0,duration)); putLong("duration",duration); putBoolean("ended",ended)
         }
         worker.execute { runCatching { resolver.call(HOME,"progress",null,data) } }
     }
     fun forget(session: Session?) {
         if (closed || session == null) return
-        worker.execute { runCatching { resolver.call(HOME,"forget",null,Bundle().apply { putString("profile",session.profile); putString("page",session.page) }) } }
+        worker.execute { runCatching { resolver.call(HOME,"forget",null,session.data()) } }
     }
     fun close() { closed=true; main.removeCallbacksAndMessages(null); worker.shutdown() }
     companion object {

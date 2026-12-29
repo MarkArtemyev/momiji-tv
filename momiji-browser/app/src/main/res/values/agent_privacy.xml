@@ -1,0 +1,22 @@
+<resources>
+    <string name="agent_local_status">Без Gemini работают «Пауза», «Громче», «Назад» и другие кнопки пульта.</string>
+    <string name="agent_voice_info">Речь распознаёт системная служба. Ей может понадобиться интернет. Обычные команды пульта выполняются на телевизоре без снимков экрана.</string>
+    <string name="agent_cloud_status_image">Для сложных команд Gemini получает текст и доступные снимки экрана.</string>
+    <string name="agent_cloud_status_text">Для сложных команд Gemini получает текст без снимков экрана.</string>
+    <string name="agent_privacy_summary">Для сложных команд Gemini получает текст, сведения о телевизоре, список ТВ-приложений, название открытого приложения и до трёх прошлых команд с ответами. Если разрешить снимки, на каждом шаге Gemini сможет видеть экран, включая уведомления.</string>
+    <string name="agent_share_images">Отправлять снимки экрана в Gemini</string>
+    <string name="agent_images_unsupported">Снимки экрана доступны с Android 11</string>
+    <string name="agent_remove_key">Удалить ключ Gemini</string>
+    <string name="agent_remove_title">Удалить ключ с телевизора?</string>
+    <string name="agent_remove_explanation">Текущая команда остановится. Momiji удалит ключ с телевизора и очистит память беседы. Простые команды продолжат работать. Ключ в Google останется действительным.</string>
+    <string name="agent_remove_confirm">Удалить</string>
+    <string name="agent_local_help">Скажи «Пауза», «Громче» или «Назад». Для сложных команд подключи Gemini в настройках пульта.</string>
+    <string name="agent_local_button">На телевизоре · %1$s</string>
+    <string name="agent_local_dpad">Голосовое управление стрелками и кнопкой OK доступно с Android 13.</string>
+    <string name="agent_local_unavailable">Эта кнопка сейчас недоступна.</string>
+    <string name="agent_cloud_prepare">Gemini · Готовлю снимок экрана…</string>
+    <string name="agent_cloud_text">Gemini · Отправляю команду без снимка</string>
+    <string name="agent_cloud_image">Gemini · Отправляю снимок экрана</string>
+    <string name="agent_test_image">Что сейчас на экране? Ответь одной фразой.</string>
+    <string name="agent_test_text">Какое приложение сейчас открыто? Ответь одной фразой.</string>
+</resources>

@@ -1,11 +1,46 @@
 package app.momiji.tv
 
 import java.net.URI
+import java.security.MessageDigest
+
+/** One identity for catalog entries, standalone progress and the Home companion. */
+object PlaybackIdentity {
+    // Preserve unknown query fields. Different seasons or episodes often share a path.
+    private val signingFields = setOf("token", "signature", "sig", "expires", "policy", "key-pair-id",
+        "x-amz-algorithm", "x-amz-credential", "x-amz-date", "x-amz-expires", "x-amz-signedheaders",
+        "x-amz-security-token", "x-amz-signature")
+    private val episodeParam = Regex("(?:episode|ep)=([0-9]{1,6})", RegexOption.IGNORE_CASE)
+    private val seasonParam = Regex("season=([0-9]{1,6})", RegexOption.IGNORE_CASE)
+
+    fun key(uri: URI): String {
+        val path = "${uri.scheme}://${uri.rawAuthority}${uri.rawPath}"
+        val query = uri.rawQuery?.split('&').orEmpty().filterNot {
+            it.substringBefore('=').lowercase() in signingFields
+        }
+        return if (query.isEmpty()) path else path + "?" + query.joinToString("&")
+    }
+
+    // Neither the original media URL nor its query is sent to Home.
+    fun id(url: String): String {
+        val key = runCatching { key(URI(url)) }.getOrDefault(url)
+        return MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+    }
+
+    fun episodeLabel(uri: URI): String? {
+        val query = uri.rawQuery?.split('&') ?: return null
+        fun number(regex: Regex) = query.firstNotNullOfOrNull { regex.matchEntire(it)?.groupValues?.get(1)?.toInt() }
+        val episode = number(episodeParam) ?: return null
+        return number(seasonParam)?.let { "Сезон $it · Эпизод $episode" } ?: "Эпизод $episode"
+    }
+}
 
 /** Keeps only streams seen in this page, never video segments or signed URLs on disk. */
 class MediaCatalog {
-    data class Stream(val url: String, val referer: String?, val label: String)
-    private data class Entry(val stream: Stream, val family: String, val rank: Int, val seen: Long, val episode: Int?)
+    data class Stream(val url: String, val referer: String?, val label: String) {
+        val contentId: String by lazy { PlaybackIdentity.id(url) }
+    }
+    private data class Entry(val stream: Stream, val family: String, val rank: Int, val seen: Long, val episode: String?)
     private val streams = LinkedHashMap<String, Entry>()
     private var sequence = 0L
 
@@ -30,16 +65,11 @@ class MediaCatalog {
             kind == "HLS" && Regex("(?:index|playlist)[-_]f\\d.*").matches(name) -> 2
             else -> 1
         }
-        val pathKey = "${uri.scheme}://${uri.rawAuthority}${uri.rawPath}"
-        val family = pathKey.substringBeforeLast('/')
-        // Only known signing fields rotate independently of the selected content.
-        val contentQuery = uri.rawQuery?.split('&').orEmpty().filterNot {
-            it.substringBefore('=').lowercase() in signingFields
-        }
-        val key = if (contentQuery.isEmpty()) pathKey else pathKey + "?" + contentQuery.joinToString("&")
+        val key = PlaybackIdentity.key(uri)
+        val family = key.substringBefore('?').substringBeforeLast('/')
         val old = streams.remove(key)
         val label = if (rank == 0) "$kind · Автокачество · ${uri.host}" else "$kind · ${uri.host} · ${uri.path.orEmpty().substringAfterLast('/').take(48)}"
-        val episode = contentQuery.firstNotNullOfOrNull { episodeParam.matchEntire(it)?.groupValues?.get(1)?.toInt() }
+        val episode = PlaybackIdentity.episodeLabel(uri)
         streams[key] = Entry(Stream(url, referer ?: old?.stream?.referer, label), family, rank, ++sequence, episode)
         while (streams.size > 32) streams.remove(streams.keys.first())
     }
@@ -52,7 +82,7 @@ class MediaCatalog {
         val choices = visible.map { entry ->
             val stream = entry.stream
             if (entry.episode != null && baseCounts.getValue(stream.label) > 1)
-                stream.copy(label = "Эпизод ${entry.episode} · ${stream.label}")
+                stream.copy(label = "${entry.episode} · ${stream.label}")
             else stream
         }
         val counts = choices.groupingBy { it.label }.eachCount()
@@ -63,10 +93,5 @@ class MediaCatalog {
             ordinals[stream.label] = number
             stream.copy(label = "Поток $number · ${stream.label}")
         }
-    }
-
-    private companion object {
-        val episodeParam = Regex("(?:episode|ep)=([0-9]{1,6})", RegexOption.IGNORE_CASE)
-        val signingFields = setOf("token", "signature", "sig", "expires", "policy", "key-pair-id")
     }
 }

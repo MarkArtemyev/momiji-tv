@@ -495,7 +495,10 @@ class HomeActivity : Activity() {
                 val tile = makeTile(record.title, "$position / $duration  ·  Momiji", "media", profile.accent,"watch:${record.id}")
                 tile.progress = (record.position.toFloat()/record.duration.coerceAtLeast(1)).coerceIn(0f,1f)
                 tile.badge = "MOMIJI"
-                tile.setOnClickListener { launchIntent(Intent(Intent.ACTION_VIEW, Uri.parse(record.page)).setPackage("app.momiji.tv")) }
+                tile.setOnClickListener {
+                    launchIntent(Intent(Intent.ACTION_VIEW, Uri.parse(record.page)).setPackage("app.momiji.tv")
+                        .putExtra("momiji_continue", true).putExtra("momiji_content", record.contentId))
+                }
                 tile.setOnLongClickListener {
                     AlertDialog.Builder(this).setTitle(record.title).setItems(arrayOf("Открыть страницу", "Убрать из продолжения")) { _, which ->
                         if (which == 0) launchIntent(Intent(Intent.ACTION_VIEW,Uri.parse(record.page)).setPackage("app.momiji.tv"))

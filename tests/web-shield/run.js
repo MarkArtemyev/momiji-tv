@@ -122,7 +122,8 @@ async function main() {
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     const port = server.address().port;
-    const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP *.test 127.0.0.1'] });
+    const browser = await chromium.launch({ executablePath: process.env.MOMIJI_CHROMIUM || undefined,
+        args: ['--no-proxy-server', '--host-resolver-rules=MAP *.test 127.0.0.1'] });
     const context = await browser.newContext();
     await context.addInitScript(mockBridge(port));
     await context.addInitScript(shield);
@@ -297,9 +298,23 @@ async function main() {
         await p.waitForFunction(() => window.__momijiPage.state().playback?.position === 560.25);
         const state = await p.evaluate(() => window.__momijiPage.state());
         check(state.playback.duration === 1487.2 && state.playing, JSON.stringify(state));
-        // A destroyed or navigated iframe must not keep supplying the previous episode's timestamp.
+        // A detached player cannot donate its position to the next episode, even briefly.
         await p.evaluate(() => document.querySelector('iframe').remove());
-        await p.waitForFunction(() => window.__momijiPage.state().playback === null, null, { timeout: 7000 });
+        const removed = await p.evaluate(() => window.__momijiPage.state());
+        check(removed.playback === null && !removed.playing && !removed.sources.length, JSON.stringify(removed));
+        const choices = await p.evaluate(() => {
+            for (const [ep, currentTime] of [[1, 560], [2, 120]]) {
+                const el = document.createElement('video');
+                el.width = 320; el.height = 150;
+                document.body.appendChild(el);
+                const currentSrc = 'https://cdn.test/' + ep + '.mp4';
+                for (const [name, value] of Object.entries({ currentTime, currentSrc, duration: 2700, paused: ep !== 1, readyState: 4 }))
+                    Object.defineProperty(el, name, { value, configurable: true });
+            }
+            return window.__momijiPage.state(true).positions;
+        });
+        check(choices.length === 2 && choices[0]?.position === 560 && choices[1]?.position === 120 &&
+            choices[1].source === 'https://cdn.test/2.mp4', JSON.stringify(choices));
         await playback.close();
     });
 

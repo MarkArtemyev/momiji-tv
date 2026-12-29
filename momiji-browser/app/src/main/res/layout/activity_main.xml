@@ -121,18 +121,6 @@
                     android:text="@string/back" />
 
                 <TextView
-                    android:id="@+id/chip_forward"
-                    style="@style/Chip"
-                    android:drawableStart="@drawable/ic_forward"
-                    android:text="@string/forward" />
-
-                <TextView
-                    android:id="@+id/chip_reload"
-                    style="@style/Chip"
-                    android:drawableStart="@drawable/ic_reload"
-                    android:text="@string/reload" />
-
-                <TextView
                     android:id="@+id/chip_home"
                     style="@style/Chip"
                     android:drawableStart="@drawable/ic_home"
@@ -149,55 +137,20 @@
                     android:text="@string/focus_off" />
 
                 <TextView
-                    android:id="@+id/chip_remote"
+                    android:id="@+id/chip_tabs"
                     style="@style/Chip"
-                    android:text="@string/remote_title" />
+                    android:text="@string/browser_tabs" />
 
                 <TextView
-                    android:id="@+id/chip_lite"
+                    android:id="@+id/chip_more"
                     style="@style/Chip"
-                    android:text="@string/lite_off" />
-
-                <TextView
-                    android:id="@+id/chip_effects"
-                    style="@style/Chip"
-                    android:text="@string/effects_on" />
+                    android:text="@string/browser_more" />
 
                 <TextView
                     android:id="@+id/chip_star"
                     style="@style/Chip"
                     android:drawableStart="@drawable/ic_star"
                     android:text="@string/star" />
-
-                <TextView
-                    android:id="@+id/chip_zoom_out"
-                    style="@style/Chip"
-                    android:text="@string/zoom_out" />
-
-                <TextView
-                    android:id="@+id/chip_zoom_in"
-                    style="@style/Chip"
-                    android:text="@string/zoom_in" />
-
-                <TextView
-                    android:id="@+id/chip_ads"
-                    style="@style/Chip"
-                    android:drawableStart="@drawable/ic_shield"
-                    android:text="@string/ads_on" />
-
-                <TextView android:id="@+id/chip_protection" style="@style/Chip" android:text="Сеть и защита" />
-
-                <TextView
-                    android:id="@+id/chip_desktop"
-                    style="@style/Chip"
-                    android:drawableStart="@drawable/ic_desktop"
-                    android:text="@string/desktop_off" />
-
-                <TextView
-                    android:id="@+id/chip_engine"
-                    style="@style/Chip"
-                    android:drawableStart="@drawable/ic_search"
-                    android:text="@string/engine" />
             </LinearLayout>
         </HorizontalScrollView>
     </LinearLayout>

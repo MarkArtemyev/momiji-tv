@@ -1,0 +1,9 @@
+<resources>
+    <string name="playback_resume">Продолжаем с %1$s</string>
+    <string name="playback_reload">Обновить страницу</string>
+    <string name="playback_expired">Сайт не дал доступ к видео. Возможно, срок действия ссылки истёк. Обновите страницу, войдите в аккаунт, если потребуется, и снова откройте видео.</string>
+    <string name="playback_network">Нет связи с видеосервером. Проверьте подключение к сети и повторите попытку.</string>
+    <string name="playback_server">Видеосервер временно недоступен. Повторите попытку позже.</string>
+    <string name="playback_format">Плеер не смог воспроизвести этот формат. Попробуйте другой поток или откройте видео на сайте.</string>
+    <string name="playback_drm">Для защищённого видео нужен плеер сайта. Вернитесь на страницу и запустите видео там.</string>
+</resources>

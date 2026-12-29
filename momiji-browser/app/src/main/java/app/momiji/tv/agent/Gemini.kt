@@ -117,6 +117,7 @@ class Gemini(private val prefs: AgentPrefs) {
     }
 
     private fun post(model: String, body: JSONObject, client: OkHttpClient): JSONObject {
+        if (Thread.currentThread().isInterrupted || prefs.key.isBlank()) throw InterruptedException()
         val url = API.newBuilder().addPathSegment("$model:generateContent").build()
         val request = Request.Builder().url(url)
             .header("x-goog-api-key", prefs.key)
@@ -124,6 +125,7 @@ class Gemini(private val prefs: AgentPrefs) {
             .build()
         val call = client.newCall(request)
         val result = CompletableFuture<String>()
+        if (Thread.currentThread().isInterrupted) throw InterruptedException()
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 result.completeExceptionally(ApiException(0, "нет связи"))

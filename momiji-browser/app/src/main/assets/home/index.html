@@ -121,9 +121,10 @@
       <div id="greet"><span class="ru"></span><span class="jp"></span></div>
       <div id="date"></div>
     </div>
+    <button id="resume" class="nav chip" hidden>
+      <strong>Продолжить</strong><span></span>
+    </button>
   </header>
-
-  <div class="eyebrow"><span class="live-dot"></span> ТВОЁ ОКНО В ИНТЕРНЕТ <span class="edition">TV EDITION / 02</span></div>
 
   <div class="searchrow">
     <button id="search" class="nav search">
@@ -133,9 +134,10 @@
     <button id="voice" class="nav round" aria-label="Голосовой поиск">
       <svg viewBox="0 0 24 24"><path d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></svg>
     </button>
+    <button id="menu" class="nav chip">Меню</button>
   </div>
 
-  <section id="tiles" class="grid"></section>
+  <section id="tiles" class="grid" aria-label="Избранное"></section>
 
   <section id="recentWrap" hidden>
     <h2>Недавно</h2>
@@ -143,20 +145,33 @@
   </section>
 
   <footer>
+    <button id="edit" class="nav chip" aria-pressed="false" hidden>Изменить</button>
+    <button id="history" class="nav chip" disabled>История</button>
+    <button id="engine" class="nav chip">Поиск: Google</button>
     <button id="remote" class="nav chip">⌨ Пульт с ПК</button>
     <button id="agent" class="nav chip">✦ Пульт ИИ</button>
-    <button id="engine" class="nav chip">Поиск: Google</button>
-    <span class="tips">ОК открыть · зажми ОК для меню</span>
     <div class="brand"><span class="jp">もみじ</span><span class="en">Momiji</span></div>
   </footer>
 </main>
 
-<div id="confirm" hidden>
+<div id="confirm" role="dialog" aria-modal="true" aria-labelledby="confirmText" hidden>
   <div class="card">
     <p id="confirmText"></p>
     <div class="btns">
       <button id="yes" class="nav danger">Убрать</button>
-      <button id="no" class="nav">Оставить</button>
+      <button id="no" class="nav">Отмена</button>
+    </div>
+  </div>
+</div>
+
+<div id="historyDialog" role="dialog" aria-modal="true" aria-labelledby="historyTitle" aria-describedby="historyHelp" hidden>
+  <div class="card">
+    <p id="historyTitle">История браузера</p>
+    <div id="historyHelp"></div>
+    <div class="btns">
+      <button id="remember" class="nav"></button>
+      <button id="clear" class="nav danger">Очистить</button>
+      <button id="done" class="nav">Закрыть</button>
     </div>
   </div>
 </div>

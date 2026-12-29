@@ -39,6 +39,7 @@ jobs:
           npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium
           node run.js
+          node navigation.js
       - name: Browser build and lint
         run: ./momiji-browser/gradlew -p momiji-browser :app:assembleDebug :app:assembleRelease :app:lintDebug --no-daemon --max-workers=1
       - name: Home build and lint
