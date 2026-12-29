@@ -7,6 +7,7 @@ import app.momiji.home.model.PerformanceMode
 import app.momiji.home.model.RecentLaunch
 import app.momiji.home.model.HomeCategory
 import app.momiji.home.model.HomeLayout
+import app.momiji.home.model.HomeWallpaper
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -104,7 +105,7 @@ class HomeStore(context: Context, prefsName: String = "momiji_home") {
     fun layout(profileId: String): HomeLayout = synchronized(storageLock) { requireProfile(read(), profileId).layout }
     fun setLayout(profileId: String, layout: HomeLayout) = synchronized(storageLock) {
         require(layout.columns in 0..6 && layout.cardSize in 0..2 && layout.fontStyle in 0..3)
-        require(layout.ambientEffect in setOf("OFF","MAPLE","FIREFLIES","STARS") && layout.ambientIntensity in 0..2 && layout.ambientSpeed in 0..2 && layout.ambientColor in 0..4)
+        require(layout.ambientEffect in ambientEffects && layout.ambientIntensity in 0..2 && layout.ambientSpeed in 0..2 && layout.ambientColor in 0..4)
         val state = read(); requireProfile(state, profileId).layout = layout; write(state)
     }
     fun setAccent(profileId: String, accent: Int) = synchronized(storageLock) {
@@ -186,7 +187,23 @@ class HomeStore(context: Context, prefsName: String = "momiji_home") {
             catch (_: ClassCastException) { null }
         set(value) {
             require(value == null || (value.isNotBlank() && value.length <= 16_384 && value.none(Char::isISOControl))) { "Некорректный адрес фона" }
-            prefs.edit().putString("wallpaper_uri", value).apply()
+            prefs.edit().putString("wallpaper_uri", value)
+                .putString("wallpaper_choice", if (value == null) HomeWallpaper.WINTER.name else HomeWallpaper.CUSTOM.name)
+                .apply()
+        }
+
+    /** Upgraded installs may have an imported image and no choice key. Keep that image
+     *  selected. Switching to either built-in scene must never orphan the imported file. */
+    var wallpaperChoice: HomeWallpaper
+        get() {
+            val key = try { prefs.getString("wallpaper_choice", null) } catch (_: ClassCastException) { null }
+            val saved = HomeWallpaper.entries.firstOrNull { it.name == key }
+            if (saved != null && saved != HomeWallpaper.CUSTOM) return saved
+            return if (wallpaperUri != null) HomeWallpaper.CUSTOM else HomeWallpaper.WINTER
+        }
+        set(value) {
+            require(value != HomeWallpaper.CUSTOM || wallpaperUri != null)
+            prefs.edit().putString("wallpaper_choice", value.name).apply()
         }
 
     /** One screen preset for the whole device: the panel is shared by every profile. */
@@ -284,7 +301,7 @@ class HomeStore(context: Context, prefsName: String = "momiji_home") {
         data.layout = HomeLayout(l.optInt("columns", 0).coerceIn(0, 6), l.optInt("cardSize", 1).coerceIn(0, 2),
             l.optBoolean("largeText", false), l.optBoolean("recent", true), l.optBoolean("services", true),
             l.optBoolean("inputs", true), l.optBoolean("round", true),l.optInt("font",0).coerceIn(0,3),
-            l.optString("ambient","OFF").takeIf { it in setOf("OFF","MAPLE","FIREFLIES","STARS") } ?: "OFF",
+            l.optString("ambient","OFF").takeIf { it in ambientEffects } ?: "OFF",
             l.optInt("ambientIntensity",1).coerceIn(0,2),l.optInt("ambientSpeed",1).coerceIn(0,2),l.optInt("ambientColor",0).coerceIn(0,4),l.optBoolean("appLabels",false))
         val recent = item.optJSONArray("recent") ?: JSONArray(); val seen = HashSet<String>()
         for (n in 0 until minOf(recent.length(), MAX_KEYS)) {
@@ -315,6 +332,7 @@ class HomeStore(context: Context, prefsName: String = "momiji_home") {
         private const val MAX_KEYS = 256
         private const val MAX_RECENT = 32
         private val storageLock = Any()
+        private val ambientEffects = setOf("OFF","MAPLE","FIREFLIES","STARS","SNOW")
         private val accents = intArrayOf(0xFFFFB347.toInt(), 0xFF8EC8C4.toInt(), 0xFFC4A7E7.toInt(), 0xFFF28B82.toInt(), 0xFFA8C986.toInt(), 0xFF87B7E8.toInt())
         private fun defaultState() = State(arrayListOf(ProfileData(HomeProfile("main", "Основной", accents[0]))), "main")
         private fun validKey(key: String) = key.isNotBlank() && key.length <= 512 && key.none(Char::isISOControl)

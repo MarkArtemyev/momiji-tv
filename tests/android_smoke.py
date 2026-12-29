@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import struct
 import subprocess
 from threading import Event, Thread
 from time import monotonic, sleep
@@ -18,24 +19,80 @@ HOME = "app.momiji.home"
 BROWSER = "app.momiji.tv"
 
 
+def capture_tv_screens(adb):
+    """Capture normal launches before the smoke fixture adds a history entry."""
+    directory = ROOT / "build/tv-screens"
+
+    def wait_for_window(package):
+        deadline = monotonic() + 20
+        while monotonic() < deadline:
+            windows = adb("shell", "dumpsys", "window", "displays")
+            if any("mCurrentFocus=" in line and f" {package}/" in line for line in windows.splitlines()):
+                return
+            sleep(.5)
+        raise RuntimeError(f"{package} did not gain focus on the TV display.")
+
+    def launch(package, activity):
+        adb("shell", "am", "start", "-S", "-W", "-a", "android.intent.action.MAIN",
+            "-c", "android.intent.category.LEANBACK_LAUNCHER", "-n", f"{package}/.{activity}")
+        wait_for_window(package)
+
+    def capture(package, name):
+        wait_for_window(package)
+        png = adb("exec-out", "screencap", "-p", binary=True)
+        if not png.startswith(b"\x89PNG\r\n\x1a\n") or not png.endswith(b"IEND\xaeB`\x82"):
+            raise RuntimeError(f"Invalid TV screenshot: {name}")
+        width, height = struct.unpack_from(">II", png, 16)
+        if width <= height:
+            raise RuntimeError(f"Expected a landscape TV display, received {width}x{height}.")
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / name).write_bytes(png)
+        print(f"Captured {name} ({width}x{height}).")
+
+    # On a fresh AVD the Android immersive-mode tutorial can cover either application.
+    adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+    adb("shell", "wm", "dismiss-keyguard")
+    adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
+    launch(HOME, "HomeActivity")
+    sleep(5)  # Allow Home to enumerate the freshly installed apps and decode its wallpaper.
+    capture(HOME, "home.png")
+    launch(BROWSER, "MainActivity")
+    sleep(10)  # Allow a cold WebView, local fonts and wallpaper to finish rendering.
+    capture(BROWSER, "browser-search.png")
+    adb("shell", "input", "keyevent", "KEYCODE_DPAD_DOWN")
+    # Search is wider than a single tile. Move to the left edge of the six-column row.
+    for _ in range(5):
+        sleep(.25)
+        adb("shell", "input", "keyevent", "KEYCODE_DPAD_LEFT")
+    sleep(.6)
+    capture(BROWSER, "browser-first-tile.png")
+    adb("shell", "input", "keyevent", "KEYCODE_MENU")
+    sleep(1)
+    capture(BROWSER, "browser-toolbar.png")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", required=True, help="An emulator serial from adb devices")
+    parser.add_argument("--tv-screens", action="store_true", help="Capture the fresh Android TV UI in GitHub Actions")
     sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
     parser.add_argument("--adb", default=str(Path(sdk) / "platform-tools" / "adb") if sdk else "adb")
     args = parser.parse_args()
     if not re.fullmatch(r"emulator-[0-9]+", args.serial):
         parser.error("Use an emulator serial such as emulator-5554.")
+    if args.tv_screens and os.environ.get("GITHUB_ACTIONS") != "true":
+        parser.error("TV captures are reserved for fresh CI emulators.")
 
-    def adb(*command, timeout=45):
-        return subprocess.check_output(
-            [args.adb, "-s", args.serial, *command], encoding="utf-8", errors="replace", timeout=timeout
-        ).strip()
+    def adb(*command, timeout=45, binary=False):
+        output = subprocess.check_output([args.adb, "-s", args.serial, *command], timeout=timeout)
+        return output if binary else output.decode("utf-8", errors="replace").strip()
 
     if all(adb("shell", "getprop", name) != "1" for name in ("ro.kernel.qemu", "ro.boot.qemu")):
         raise RuntimeError("ADB did not report an emulator.")
     if adb("shell", "getprop", "sys.boot_completed") != "1":
         raise RuntimeError("Wait until the emulator has completed booting.")
+    if args.tv_screens and adb("shell", "pm", "list", "packages", "app.momiji."):
+        raise RuntimeError("TV screenshots require an emulator without previous Momiji installs.")
 
     for project in ("momiji-home", "momiji-browser"):
         apk = ROOT / project / "app/build/outputs/apk/debug/app-debug.apk"
@@ -51,6 +108,15 @@ def main():
     if not result["ok"]:
         raise RuntimeError(f"Home data checks failed: {result['tests']}")
     print(f"Home data checks passed: {result['count']}")
+
+    # Keep the local-page and profile tests running even if Android blocks a capture.
+    screen_error = None
+    if args.tv_screens:
+        try:
+            capture_tv_screens(adb)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            screen_error = error
+            print(f"Unable to capture all TV screens: {error}")
 
     received = Event()
     path = "/momiji-smoke-" + uuid4().hex
@@ -105,6 +171,9 @@ def main():
         finally:
             server.shutdown()
             thread.join()
+
+    if screen_error is not None:
+        raise screen_error
 
 
 if __name__ == "__main__":

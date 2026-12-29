@@ -10,8 +10,8 @@
             <shape>
                 <gradient
                     android:angle="0"
-                    android:endColor="@color/maple"
-                    android:startColor="@color/amber" />
+                    android:endColor="@color/vermilion"
+                    android:startColor="@color/ice" />
             </shape>
         </clip>
     </item>

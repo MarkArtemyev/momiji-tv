@@ -238,7 +238,8 @@ class ArtworkLoader(context: Context) {
         val bitmap = Bitmap.createBitmap(320,180,Bitmap.Config.ARGB_8888)
         try {
             val canvas = Canvas(bitmap)
-            canvas.drawColor(HomePalette.SURFACE)
+            // The card below paints the active theme. Transparent icon margins let
+            // the same cached artwork work with every wallpaper and profile.
             if (banner) {
                 val w = drawable.intrinsicWidth.takeIf { it > 0 } ?: 320
                 val h = drawable.intrinsicHeight.takeIf { it > 0 } ?: 180

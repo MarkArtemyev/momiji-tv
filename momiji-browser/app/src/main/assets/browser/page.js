@@ -16,7 +16,7 @@
   function style() {
     if (document.getElementById('momiji-focus-style') || !document.documentElement) return;
     const s = document.createElement('style'); s.id = 'momiji-focus-style';
-    s.textContent = '[data-momiji-focus]{outline:3px solid #ffb347!important;outline-offset:3px!important;box-shadow:0 0 0 5px #1b102099!important}' +
+    s.textContent = '[data-momiji-focus]{outline:3px solid #bbe5ff!important;outline-offset:3px!important;box-shadow:0 0 0 7px #071327de!important}' +
       'html[data-momiji-input="pointer"] :focus-visible:not(input):not(textarea):not(select):not([contenteditable]){outline:none!important}';
     document.documentElement.appendChild(s);
   }

@@ -17,6 +17,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="12dp"
+            android:textSize="15sp"
+            android:textColor="@color/hint"
+            android:lineSpacingExtra="3dp"
             android:text="@string/agent_privacy_summary" />
 
         <TextView
@@ -27,6 +30,7 @@
 
         <EditText
             android:id="@+id/agent_edit_key"
+            style="@style/WinterField"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:imeOptions="actionNext|flagNoExtractUi|flagNoPersonalizedLearning"
@@ -37,6 +41,7 @@
 
         <Button
             android:id="@+id/agent_remove_key"
+            style="@style/DialogAction"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/agent_remove_key"
@@ -58,6 +63,7 @@
 
         <EditText
             android:id="@+id/agent_edit_model"
+            style="@style/WinterField"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:imeOptions="actionNext|flagNoExtractUi"
@@ -72,6 +78,7 @@
 
         <EditText
             android:id="@+id/agent_edit_fallback"
+            style="@style/WinterField"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:imeOptions="actionDone|flagNoExtractUi"
@@ -87,6 +94,7 @@
         <Spinner
             android:id="@+id/agent_edit_thinking"
             android:layout_width="match_parent"
+            android:minHeight="48dp"
             android:layout_height="wrap_content" />
     </LinearLayout>
 </ScrollView>

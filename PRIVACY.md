@@ -4,7 +4,7 @@
 
 Home stores profiles, layouts, categories, app shortcuts, imported artwork and native-player history in its private storage. Browser stores settings, its WebView website data, paired-controller credentials and applicable standalone playback state. An app account is not required. Home profiles are not Android users and do not isolate website cookies or third-party accounts.
 
-Browser favorites and site preferences are shared on the device. The start page draws initials locally. Recent sites and saved tabs use separate storage for each active Home profile. Without Home, the browser uses standalone storage, including the older unscoped recent list. When Home is installed but unavailable, Browser does not expose that list or persist the new session. Switching profiles does not sign out of websites.
+Browser favorites and site preferences are shared on the device. The start page uses bundled artwork, fonts and icons. It draws initials for other sites locally. Recent sites and saved tabs use separate storage for each active Home profile. Without Home, the browser uses standalone storage, including the older unscoped recent list. When Home is installed but unavailable, Browser does not expose that list or persist the new session. Switching profiles does not sign out of websites.
 
 **История** controls recent sites and saved tabs. Disabling it hides stored records until re-enabled and keeps new tabs in memory. Clearing removes the active profile's recent sites and saved tabs. Removing a recent entry also closes the matching saved tab. These actions leave WebView site data, cookies, favorites, host preferences and native video progress in place.
 

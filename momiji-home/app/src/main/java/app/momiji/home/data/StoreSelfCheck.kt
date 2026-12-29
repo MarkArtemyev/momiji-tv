@@ -4,6 +4,7 @@ import android.content.Context
 import app.momiji.home.model.AppEntry
 import app.momiji.home.model.PerformanceMode
 import app.momiji.home.model.HomeLayout
+import app.momiji.home.model.HomeWallpaper
 import app.momiji.home.media.WatchHistory
 import org.json.JSONArray
 import org.json.JSONObject
@@ -26,6 +27,29 @@ object StoreSelfCheck {
             val other = store.createProfile("Игры")
             fun app(n: Int) = AppEntry("test.momiji.app$n", "test.momiji.app$n.Main", "Приложение $n", n % 2 == 0)
             test("empty_default_favorites") { check(store.favorites(main.id).isEmpty()) }
+            test("winter_preserves_existing_wallpaper_when_switching_scenes") {
+                check(store.wallpaperChoice == HomeWallpaper.WINTER)
+                val existing = "content://momiji.test/pre-update"
+                context.getSharedPreferences(prefsName, Context.MODE_PRIVATE).edit()
+                    .putString("wallpaper_uri", existing).remove("wallpaper_choice").apply()
+                check(store.wallpaperChoice == HomeWallpaper.CUSTOM)
+                for (choice in listOf(HomeWallpaper.WINTER, HomeWallpaper.AUTUMN, HomeWallpaper.CUSTOM)) {
+                    store.wallpaperChoice = choice
+                    val reopened = HomeStore(context, prefsName)
+                    check(reopened.wallpaperChoice == choice && reopened.wallpaperUri == existing)
+                }
+                store.wallpaperUri = null
+                check(store.wallpaperChoice == HomeWallpaper.WINTER)
+            }
+            test("snow_is_opt_in_and_profile_local") {
+                val before = store.layout(main.id)
+                check(before.ambientEffect == "OFF")
+                val snow = before.copy(ambientEffect = "SNOW", ambientIntensity = 2)
+                store.setLayout(main.id, snow)
+                check(HomeStore(context, prefsName).layout(main.id) == snow)
+                check(store.layout(other.id).ambientEffect == "OFF")
+                store.setLayout(main.id, before)
+            }
             test("profile_isolation") {
                 store.setFavorites(main.id, listOf(app(1).key, app(2).key))
                 store.setFavorites(other.id, listOf(app(3).key))

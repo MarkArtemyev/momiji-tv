@@ -12,9 +12,13 @@ In appearance settings, choose card size, columns, font, accent, corners and wal
 
 Three system-wide settings need a one-time grant from a computer: match content frame rate, automatic HDR formats and ALLM. Run `adb shell pm grant app.momiji.home android.permission.WRITE_SECURE_SETTINGS`, then pick the preset again. Momiji remembers each value it replaces, and **Как в системе** puts them back. Some firmware reads these settings only at startup, so restart the TV if nothing changes. To withdraw access, run `pm revoke` with the same arguments.
 
+Select **Настройки → Фон** to switch between the winter scene, autumn and an imported image. Under **Настройки → Атмосферные эффекты → Эффект**, select **Снег** for snowfall. Home keeps imported images when switching to a built-in scene.
+
 Layouts export through Android's file picker as JSON. Import creates a profile rather than overwriting an existing one. History, website sessions, wallpapers and private artwork are not included in the layout export.
 
 ## Browser
+
+- **Заставка** hides all controls for a full-screen view of the winter scene. Press OK, an arrow, Back or click to return. Use **Меню → Ещё** to disable animated effects. The scene also stops when Browser is inactive.
 
 - Use **Меню**, the Menu key or a long OK press to open controls. **Ещё** groups less frequent actions, including reload, zoom, site options, network settings and PC pairing.
 - **Изменить** lets you remove a favorite or recent site after confirmation. Back exits editing. **История** controls recording and clearing.

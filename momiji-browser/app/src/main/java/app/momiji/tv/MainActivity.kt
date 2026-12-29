@@ -94,6 +94,7 @@ class MainActivity : Activity(), RemoteControl.Target {
     private lateinit var toolbar: View
     private lateinit var address: EditText
     private lateinit var hint: TextView
+    private var showingControlsHint = false
     private lateinit var chipStar: TextView
     private lateinit var chipFocus: TextView
     private lateinit var chipPlayer: TextView
@@ -186,10 +187,6 @@ class MainActivity : Activity(), RemoteControl.Target {
 
         savedBrowser = savedInstanceState
         if (savedInstanceState == null) requested = intent
-
-        val launches = store.launches
-        store.launches = launches + 1
-        if (launches < 3) say(getString(R.string.hint_controls), 8000)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -540,7 +537,7 @@ class MainActivity : Activity(), RemoteControl.Target {
             installStartScript()
             refreshChips()
             hideToolbar()
-            say(getString(if (store.focusMode) R.string.focus_hint else R.string.cursor_hint), 4500)
+            if (!onHome) showControlsHint()
         }
         onClick(R.id.chip_player) { openPlayer() }
         pop(toolbar)
@@ -555,7 +552,7 @@ class MainActivity : Activity(), RemoteControl.Target {
             for (i in 0 until v.childCount) pop(v.getChildAt(i))
         } else if (v.isFocusable && v !is EditText) {
             v.setOnFocusChangeListener { view, has ->
-                val s = if (has) 1.08f else 1f
+                val s = if (has) 1.05f else 1f
                 view.animate().scaleX(s).scaleY(s).setDuration(120).start()
             }
         }
@@ -568,7 +565,6 @@ class MainActivity : Activity(), RemoteControl.Target {
         chipStar.setText(if (page && store.hasTile(url!!)) R.string.unstar else R.string.star)
         chipFocus.setText(if (store.focusMode) R.string.focus_on else R.string.focus_off)
         chipPlayer.isEnabled = media.snapshot().isNotEmpty()
-        chipPlayer.alpha = if (chipPlayer.isEnabled) 1f else .45f
     }
 
     private fun saveCurrentTab() {
@@ -799,7 +795,14 @@ class MainActivity : Activity(), RemoteControl.Target {
         if (pointerMode) cursor.show()
     }
 
+    private fun showControlsHint() {
+        say(getString(if (store.focusMode) R.string.focus_hint else R.string.cursor_hint), 4500)
+        showingControlsHint = true
+        store.controlsHintShown = true
+    }
+
     private fun say(text: String, duration: Long = 2500) {
+        showingControlsHint = false
         hint.text = text
         hint.removeCallbacks(hideHint)
         hint.animate().cancel()
@@ -872,6 +875,13 @@ class MainActivity : Activity(), RemoteControl.Target {
         onHome = home
         lastUrl = url
         if (changed) {
+            if (home && showingControlsHint) {
+                hint.removeCallbacks(hideHint)
+                hint.animate().cancel()
+                hint.alpha = 0f
+                hint.visibility = View.GONE
+                showingControlsHint = false
+            }
             if (!home) cursor.center()
             setPointerMode(!home && !store.focusMode, force = true)
             if (pointerMode && !toolbarOpen) cursor.show()
@@ -1181,6 +1191,8 @@ class MainActivity : Activity(), RemoteControl.Target {
                     if (webAlive && view.url == url && readyForInput) view.scrollTo(0, y)
                 }
                 if (playback.hint(url)) say(getString(R.string.resume_in_player), 6500)
+                else if (!onHome && !toolbarOpen && customView == null &&
+                    hint.visibility != View.VISIBLE && !store.controlsHintShown) showControlsHint()
             }
             cleanUp(view, url)
         }

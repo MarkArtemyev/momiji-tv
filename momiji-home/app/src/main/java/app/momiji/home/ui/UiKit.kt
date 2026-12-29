@@ -8,6 +8,7 @@ import android.text.TextPaint
 import android.view.MotionEvent
 import android.view.View
 import app.momiji.home.R
+import app.momiji.home.model.HomeWallpaper
 import app.momiji.home.model.PerformanceMode
 import java.io.File
 import java.util.concurrent.Executors
@@ -22,6 +23,10 @@ object HomePalette {
     const val MUTED: Int = 0xffbdc1c7.toInt()
     const val AMBER: Int = 0xffebbe77.toInt()
     const val BORDER: Int = 0xff41464f.toInt()
+    const val NIGHT: Int = 0xff071327.toInt()
+    const val WINTER_PANEL: Int = 0xff172b45.toInt()
+    const val SNOW: Int = 0xfff5faff.toInt()
+    const val FROST: Int = 0xffc6dbf1.toInt()
 }
 
 /** One static, sampled backdrop. Only decoding runs off the UI thread. */
@@ -30,29 +35,34 @@ class HomeBackdrop(context: Context) : View(context) {
     private val generation = AtomicInteger()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val shadePaint = Paint()
+    private val edgePaint = Paint()
     private val source = Rect()
     private val destination = RectF()
     private var picture: Bitmap? = null
     private var shade: LinearGradient? = null
     private var mode = PerformanceMode.BALANCED
     private var closed = false
-    private var wallpaperRequested = false
+    private var scene: HomeWallpaper? = null
     private var requestedWallpaper: String? = null
     private var loadingWallpaper = false
     /** True when the wallpaper is an Ultra HDR photo (it carries a gain map), so the window may switch to HDR. */
     var hdrWallpaper = false; private set
     var onHdrChanged: ((Boolean) -> Unit)? = null
-    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO; setWillNotDraw(false); setWallpaper(null) }
+    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO; setWillNotDraw(false) }
 
-    fun setWallpaper(uri: String?) {
+    fun setWallpaper(choice: HomeWallpaper, customUri: String?) {
         if (closed) return
-        if (wallpaperRequested && requestedWallpaper == uri && (loadingWallpaper || picture != null)) return
-        wallpaperRequested = true
+        val uri = customUri.takeIf { choice == HomeWallpaper.CUSTOM }
+        if (scene == choice && requestedWallpaper == uri && (loadingWallpaper || picture != null)) return
+        scene = choice
         requestedWallpaper = uri
+        updateShade()
         loadingWallpaper = true
         val request = generation.incrementAndGet()
         worker.execute {
-            val bitmap = runCatching { decode(uri) ?: if (uri != null) decode(null) else null }.getOrNull()
+            val fallback = if (choice == HomeWallpaper.WINTER) R.drawable.momiji_winter else R.raw.home_wallpaper
+            val bitmap = uri?.let { runCatching { decode(it, fallback) }.getOrNull() }
+                ?: runCatching { decode(null, fallback) }.getOrNull()
             post {
                 if (closed || generation.get() != request) { bitmap?.recycle(); return@post }
                 loadingWallpaper = false
@@ -66,7 +76,7 @@ class HomeBackdrop(context: Context) : View(context) {
         }
     }
 
-    private fun decode(uri: String?): Bitmap? {
+    private fun decode(uri: String?, fallback: Int): Bitmap? {
         fun open(): java.io.InputStream? = if (uri != null) {
             val parsed = Uri.parse(uri)
             when (parsed.scheme) {
@@ -84,7 +94,7 @@ class HomeBackdrop(context: Context) : View(context) {
                 else -> null
             }
         } else {
-            resources.openRawResource(R.raw.home_wallpaper)
+            resources.openRawResource(fallback)
         }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         open()?.use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -97,7 +107,22 @@ class HomeBackdrop(context: Context) : View(context) {
 
     fun setMode(mode: PerformanceMode) { if (this.mode != mode) { this.mode = mode; updateShade(); invalidate() } }
     private fun updateShade() {
-        if (height == 0) return
+        if (height == 0 || width == 0) return
+        if (scene == HomeWallpaper.WINTER) {
+            // Protect the header and the labels along the left edge. Keep the moon,
+            // the lanterns and the fox clear in the middle and right of the frame.
+            val left = when (mode) {
+                PerformanceMode.LITE -> 0xb0071327.toInt()
+                PerformanceMode.BALANCED -> 0x8a071327.toInt()
+                PerformanceMode.CINEMA -> 0x60071327
+            }
+            edgePaint.shader = LinearGradient(0f, 0f, width * .70f, 0f,
+                intArrayOf(left, 0x54071327, 0x00071327), floatArrayOf(0f, .48f, 1f), Shader.TileMode.CLAMP)
+            shadePaint.shader = LinearGradient(0f, 0f, 0f, height.toFloat(),
+                intArrayOf(0xad071327.toInt(), 0x0b071327, 0x0b071327, 0x9b071327.toInt()),
+                floatArrayOf(0f, .19f, .59f, 1f), Shader.TileMode.CLAMP)
+            return
+        }
         val middle = when (mode) {
             PerformanceMode.LITE -> 0xaa101216.toInt()
             PerformanceMode.BALANCED -> 0x76101216
@@ -122,15 +147,17 @@ class HomeBackdrop(context: Context) : View(context) {
     }
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { super.onSizeChanged(w,h,oldw,oldh); crop(); updateShade() }
     override fun onDraw(canvas: Canvas) {
-        canvas.drawColor(HomePalette.BACKGROUND)
+        val winter = scene == HomeWallpaper.WINTER
+        canvas.drawColor(if (winter) HomePalette.NIGHT else HomePalette.BACKGROUND)
         picture?.takeUnless { it.isRecycled }?.let { canvas.drawBitmap(it, source, destination, paint) }
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), shadePaint)
+        if (winter) canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), edgePaint)
     }
     fun close() { if (closed) return; closed = true; loadingWallpaper = false; generation.incrementAndGet(); worker.shutdownNow(); picture = null; invalidate() }
 }
 
 /** A single custom-drawn TV card. Pointer hover and remote focus are mutually exclusive. */
-class HomeTileView(context: Context) : View(context) {
+class HomeTileView(context: Context, private val winter: Boolean = false) : View(context) {
     private val density = resources.displayMetrics.density
     private fun dp(value: Float) = value * density
     private val cardPath = Path()
@@ -139,6 +166,7 @@ class HomeTileView(context: Context) : View(context) {
     private val imageSource = Rect()
     private val playPath = Path()
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = HomePalette.SURFACE }
+    private val focusFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = HomePalette.SNOW }
     private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val overlay = Paint()
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(2.4f) }
@@ -148,6 +176,7 @@ class HomeTileView(context: Context) : View(context) {
     private val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); textSize = dp(8.5f); color = HomePalette.TEXT }
     private val badgeFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xc9101216.toInt() }
     private val progressPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val progressTrack = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x3dffffff }
     private val badgeRect = RectF()
     private val iconRect = RectF()
     private var artwork: Bitmap? = null
@@ -181,6 +210,11 @@ class HomeTileView(context: Context) : View(context) {
         set(value) { field = value; badgeWidth = badgePaint.measureText(value) + dp(14f); invalidate() }
 
     init {
+        if (winter) {
+            titlePaint.color = HomePalette.SNOW
+            subPaint.color = HomePalette.FROST
+            badgeFill.color = 0xc9071327.toInt()
+        }
         setDefaultFocusHighlightEnabled(false)
         isFocusable = true
         isFocusableInTouchMode = false
@@ -249,32 +283,52 @@ class HomeTileView(context: Context) : View(context) {
         playPath.lineTo(w*.5f+dp(13f),h*.38f)
         playPath.lineTo(w*.5f-dp(8f),h*.38f+dp(12f)); playPath.close()
         updateShape()
-        overlay.shader = LinearGradient(0f,h*.22f,0f,h.toFloat(),
-            intArrayOf(0x00101216,0x2c101216,0xed101216.toInt()),floatArrayOf(0f,.35f,1f),Shader.TileMode.CLAMP)
+        if (winter) {
+            fill.shader = LinearGradient(0f,0f,w*.35f,h.toFloat(),
+                intArrayOf(0xed244160.toInt(),0xee172b45.toInt(),0xf0102036.toInt()),
+                floatArrayOf(0f,.46f,1f),Shader.TileMode.CLAMP)
+            overlay.shader = LinearGradient(0f,h*.16f,0f,h.toFloat(),
+                intArrayOf(0x00071327,0x54071327,0xfa071327.toInt()),floatArrayOf(0f,.38f,1f),Shader.TileMode.CLAMP)
+        } else {
+            overlay.shader = LinearGradient(0f,h*.22f,0f,h.toFloat(),
+                intArrayOf(0x00101216,0x2c101216,0xed101216.toInt()),floatArrayOf(0f,.35f,1f),Shader.TileMode.CLAMP)
+        }
         updateCrop(); updateText()
     }
     private fun updateShape() {
-        val radius = if (roundCards) 14f else 4f
+        val radius = if (!roundCards) 4f else if (winter && height <= dp(44f)) 18f else 14f
         cardPath.reset(); cardPath.addRoundRect(bounds,dp(radius),dp(radius),Path.Direction.CW)
-        val inset = dp(1.3f)
+        val inset = dp(if (winter) 1.6f else 1.3f)
         borderPath.reset(); borderPath.addRoundRect(inset,inset,width-inset,height-inset,dp(radius-1f),dp(radius-1f),Path.Direction.CW)
     }
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val save = canvas.save()
         canvas.clipPath(cardPath)
-        canvas.drawRect(bounds,fill)
-        if (kind != "action" && kind != "input") {
+        val action = kind == "action" || kind == "input"
+        val light = winter && action && highlighted
+        canvas.drawRect(bounds,if (light) focusFill else fill)
+        if (!action) {
             val bitmap = artwork
             if (bitmap != null && !bitmap.isRecycled) canvas.drawBitmap(bitmap,imageSource,bounds,imagePaint)
             if(kind!="app" || showAppLabel || bitmap==null) canvas.drawRect(bounds,overlay)
             if (kind == "media" && bitmap == null) {
-                iconPaint.color = accent; iconPaint.alpha = 125
+                iconPaint.color = accent; iconPaint.alpha = if (winter) 230 else 125
                 canvas.drawPath(playPath,iconPaint); iconPaint.alpha = 255
             }
         }
-        val action = kind == "action" || kind == "input"
-        if (action) drawAction(canvas)
+        if (action) {
+            if (winter) {
+                titlePaint.color = if (light) HomePalette.NIGHT else HomePalette.SNOW
+                subPaint.color = if (light) HomePalette.WINTER_PANEL else HomePalette.FROST
+                if (isSelected) {
+                    val cx = width * .5f
+                    canvas.drawRoundRect(cx - dp(10f), height - dp(6f), cx + dp(10f), height - dp(3.5f),
+                        dp(1.25f), dp(1.25f), progressPaint)
+                }
+            }
+            drawAction(canvas)
+        }
         else if(kind!="app" || showAppLabel || artwork==null) {
             val baseline = height - dp(if (displaySubtitle.isBlank()) 15f else 30f)
             canvas.drawText(displayTitle,dp(14f),baseline,titlePaint)
@@ -285,10 +339,22 @@ class HomeTileView(context: Context) : View(context) {
             canvas.drawRoundRect(badgeRect,dp(6f),dp(6f),badgeFill)
             canvas.drawText(badge,badgeRect.left+dp(7f),dp(23f),badgePaint)
         }
-        if (progress > 0f) canvas.drawRect(0f,height-dp(3f),width*progress,height.toFloat(),progressPaint)
+        if (progress > 0f && winter) {
+            val start = dp(14f)
+            val end = width - start
+            val radius = dp(1.5f)
+            canvas.drawRoundRect(start,height-dp(8f),end,height-dp(5f),radius,radius,progressTrack)
+            canvas.drawRoundRect(start,height-dp(8f),start+(end-start)*progress,height-dp(5f),radius,radius,progressPaint)
+        } else if (progress > 0f) canvas.drawRect(0f,height-dp(3f),width*progress,height.toFloat(),progressPaint)
         canvas.restoreToCount(save)
-        stroke.color = if (highlighted) accent else 0x50494f59
-        stroke.strokeWidth = dp(if (highlighted) 2.4f else .8f)
+        stroke.color = when {
+            highlighted && winter -> HomePalette.SNOW
+            highlighted -> accent
+            winter && isSelected -> accent
+            winter -> 0x51c1ddff
+            else -> 0x50494f59
+        }
+        stroke.strokeWidth = dp(if (highlighted && winter) 3f else if (highlighted) 2.4f else .8f)
         canvas.drawPath(borderPath,stroke)
     }
     private fun drawAction(canvas: Canvas) {
@@ -296,7 +362,12 @@ class HomeTileView(context: Context) : View(context) {
         val hasSubtitle = displaySubtitle.isNotBlank()
         if (kind == "input") {
             val top = height*.22f
-            iconPaint.color = if (highlighted) accent else HomePalette.MUTED
+            iconPaint.color = when {
+                winter && highlighted -> HomePalette.NIGHT
+                winter -> HomePalette.FROST
+                highlighted -> accent
+                else -> HomePalette.MUTED
+            }
             iconRect.set(cx-dp(18f),top,cx+dp(18f),top+dp(22f))
             canvas.drawRoundRect(iconRect,dp(3f),dp(3f),iconPaint)
             canvas.drawLine(cx,top+dp(23f),cx,top+dp(28f),iconPaint)

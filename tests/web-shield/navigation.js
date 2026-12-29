@@ -41,6 +41,9 @@ async function checkHome(page, commands, width) {
   await page.goto(home + 'index.html');
   await render();
   await page.waitForSelector('#scene.art');
+  await page.evaluate(() => document.fonts.ready);
+  assert.equal(await page.locator('#tiles .ico svg').count(), 12);
+  assert.ok(await page.evaluate(() => document.querySelector('#winter').naturalWidth >= 1500));
   // Match the TV's initial input configuration, including a stationary pointer after layout.
   await page.evaluate(() => window.momiji.setInputMode('keys'));
   await page.dispatchEvent('body', 'pointermove', { pointerType: 'mouse', movementX: 0, movementY: 0 });
@@ -58,6 +61,16 @@ async function checkHome(page, commands, width) {
       });
   }), 'All home controls should fit within the TV viewport at ' + width);
   await snapshot('home');
+  assert.equal(await page.locator('#snow').isVisible(), false);
+  await page.focus('#landscape');
+  await press('Enter');
+  assert.ok(await page.evaluate(() => document.documentElement.classList.contains('landscape')));
+  await press('Enter');
+  assert.equal(await focused(), 'landscape');
+  assert.ok(await page.evaluate(() => !document.documentElement.classList.contains('landscape')));
+  await press('Enter');
+  await back();
+  await page.focus('#search');
   await hold(true);
   await press('Enter');
   await command('search');
@@ -138,6 +151,24 @@ async function checkHome(page, commands, width) {
   assert.equal(await focused(), 'history');
   assert.equal(await page.locator('#recentWrap').isVisible(), false);
   assert.equal(await page.locator('#resume').isVisible(), false);
+  assert.ok(await page.evaluate(() => Array.from(document.querySelectorAll('#tiles .name, footer span, #search span'))
+    .every(el => el.clientWidth >= el.scrollWidth)), 'Default labels must fit without truncation');
+  if (width === 1280) {
+    await render({ reducedMotion: false, recent: [], resume: null });
+    await page.waitForFunction(() => document.getElementById('snow').width > 500);
+    const hasSnow = () => page.evaluate(() => {
+      const c = document.getElementById('snow');
+      return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(v => v);
+    });
+    await page.waitForTimeout(250);
+    assert.ok(await hasSnow());
+    await page.evaluate(() => window.momiji.setActive(false));
+    await page.waitForTimeout(100);
+    assert.equal(await hasSnow(), false, 'Hidden WebView must stop rendering particles');
+    await page.evaluate(() => window.momiji.setActive(true));
+    await page.waitForTimeout(250);
+    assert.ok(await hasSnow());
+  }
   await render({ historyAvailable: false });
   assert.equal(await page.locator('#history').isDisabled(), true);
   assert.equal(await page.locator('#recent button').count(), 0);
@@ -209,7 +240,8 @@ async function checkCarousel(page, width, rowWidth) {
     cdp.on('Page.frameRequestedNavigation', e => { if (e.url.startsWith('momiji:')) commands.push(e.url); });
     await page.route('**/*', async route => {
       const url = route.request().url();
-      if (url.startsWith(home) && ['index.html', 'style.css', 'app.js', 'art.jpg'].includes(url.slice(home.length))) {
+      if (url.startsWith(home) && ['index.html', 'style.css', 'app.js', 'winter.webp',
+        'brands.js', 'winter.js', 'fonts/Lora.ttf', 'fonts/Manrope.ttf'].includes(url.slice(home.length))) {
         return route.fulfill({ path: path.join(assets, 'home', url.slice(home.length)) });
       }
       if (url === 'https://show.example/carousel') {

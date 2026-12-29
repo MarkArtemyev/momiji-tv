@@ -13,7 +13,7 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /** Small decorative effects drawn by Android, without a WebView, textures, or a render thread. */
-enum class AmbientEffect { OFF, MAPLE, FIREFLIES, STARS }
+enum class AmbientEffect { OFF, MAPLE, FIREFLIES, STARS, SNOW }
 
 /**
  * Optional foreground ambience. Call its public methods on the main thread.
@@ -129,6 +129,7 @@ class AmbientView(context: Context) : View(context) {
             AmbientEffect.MAPLE -> when (nextIntensity) { 0 -> 8; 1 -> 14; else -> 20 }
             AmbientEffect.FIREFLIES -> when (nextIntensity) { 0 -> 10; 1 -> 20; else -> 32 }
             AmbientEffect.STARS -> when (nextIntensity) { 0 -> 12; 1 -> 22; else -> 32 }
+            AmbientEffect.SNOW -> when (nextIntensity) { 0 -> 12; 1 -> 22; else -> 32 }
         }
         if (changedPattern) resetParticles()
         reconcileClock()
@@ -145,6 +146,7 @@ class AmbientView(context: Context) : View(context) {
     ) {
         val resolved = when {
             effect.equals("MAPLE", ignoreCase = true) -> AmbientEffect.MAPLE
+            effect.equals("SNOW", ignoreCase = true) -> AmbientEffect.SNOW
             effect.equals("FIREFLIES", ignoreCase = true) -> AmbientEffect.FIREFLIES
             effect.equals("STARS", ignoreCase = true) || effect.equals("QUIET", ignoreCase = true) -> AmbientEffect.STARS
             else -> AmbientEffect.OFF
@@ -259,6 +261,11 @@ class AmbientView(context: Context) : View(context) {
                     y[i] += sin(phase[i]) * velocityY[i] * .38f * dt
                 }
                 AmbientEffect.STARS -> x[i] += velocityX[i] * .08f * dt
+                AmbientEffect.SNOW -> {
+                    // Larger flakes are nearer, moving a little faster across the scene.
+                    x[i] += (velocityX[i] + sin(phase[i]) * .009f) * dt
+                    y[i] += (size[i] * .034f + velocityY[i] * .35f) * dt
+                }
                 AmbientEffect.OFF -> Unit
             }
             if (x[i] > 1.06f) x[i] = -.06f
@@ -312,6 +319,14 @@ class AmbientView(context: Context) : View(context) {
                         canvas.drawRect(px - .35f * density, py - radius * 3f,
                             px + .35f * density, py + radius * 3f, paint)
                     }
+                }
+                AmbientEffect.SNOW -> {
+                    val radius = size[i] * 1.1f * density
+                    val alpha = (opacity[i] * (145f + 40f * pulse)).toInt()
+                    paint.color = tintRgb or ((alpha / 6) shl 24)
+                    canvas.drawCircle(px, py, radius * 1.9f, paint)
+                    paint.color = tintRgb or (alpha shl 24)
+                    canvas.drawCircle(px, py, radius, paint)
                 }
                 AmbientEffect.OFF -> Unit
             }

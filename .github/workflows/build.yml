@@ -53,7 +53,17 @@ jobs:
           target: android-tv
           arch: x86
           profile: tv_1080p
-          script: python3 tests/android_smoke.py --serial emulator-5554
+          ram-size: 2560M
+          disable-animations: false
+          script: python3 tests/android_smoke.py --serial emulator-5554 --tv-screens
+      - name: Android TV screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: momiji-tv-screens
+          path: build/tv-screens/*.png
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Debug APKs and lint reports
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

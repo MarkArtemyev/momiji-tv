@@ -3,9 +3,73 @@
 
     <style name="Theme.Momiji" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
         <item name="android:windowBackground">@color/dusk</item>
-        <item name="android:colorAccent">@color/amber</item>
-        <item name="android:colorPrimary">@color/maple</item>
+        <item name="android:colorAccent">@color/ice</item>
+        <item name="android:colorPrimary">@color/ink</item>
         <item name="android:colorPrimaryDark">@color/dusk</item>
+        <item name="android:colorControlHighlight">@color/highlight</item>
+        <item name="android:textColorPrimary">@color/cream</item>
+        <item name="android:textColorSecondary">@color/hint</item>
+        <item name="android:textColorHint">@color/hint</item>
+        <item name="android:alertDialogTheme">@style/WinterDialog</item>
+    </style>
+
+    <style name="WinterDialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_panel</item>
+        <item name="android:windowMinWidthMajor">56%</item>
+        <item name="android:windowMinWidthMinor">90%</item>
+        <item name="android:backgroundDimAmount">0.62</item>
+        <item name="android:colorAccent">@color/ice</item>
+        <item name="android:colorControlHighlight">@color/highlight</item>
+        <item name="android:colorControlActivated">@color/ice</item>
+        <item name="android:textColorPrimary">@color/cream</item>
+        <item name="android:textColorSecondary">@color/hint</item>
+        <item name="android:textColorAlertDialogListItem">@color/cream</item>
+        <item name="android:textAppearanceListItemSmall">@style/MenuLabel</item>
+        <item name="android:listPreferredItemHeightSmall">52dp</item>
+        <item name="android:listViewStyle">@style/MenuList</item>
+        <item name="android:buttonBarPositiveButtonStyle">@style/DialogAction</item>
+        <item name="android:buttonBarNegativeButtonStyle">@style/DialogAction</item>
+        <item name="android:buttonBarNeutralButtonStyle">@style/DialogAction</item>
+    </style>
+
+    <style name="MenuList" parent="@android:style/Widget.Material.ListView">
+        <item name="android:listSelector">@drawable/menu_selection</item>
+        <item name="android:drawSelectorOnTop">false</item>
+    </style>
+
+    <style name="MenuLabel" parent="@android:style/TextAppearance.Material.Body1">
+        <item name="android:textSize">17sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+
+    <style name="DialogAction" parent="@android:style/Widget.Material.Button.Borderless">
+        <item name="android:background">@drawable/chip_bg</item>
+        <item name="android:textColor">@color/chip_fg</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:layout_marginStart">4dp</item>
+        <item name="android:layout_marginEnd">4dp</item>
+        <item name="android:layout_marginTop">4dp</item>
+        <item name="android:layout_marginBottom">4dp</item>
+    </style>
+
+    <style name="WinterField" parent="@android:style/Widget.Material.EditText">
+        <item name="android:background">@drawable/field</item>
+        <item name="android:textColor">@color/cream</item>
+        <item name="android:textColorHint">@color/hint</item>
+        <item name="android:textColorHighlight">@color/highlight</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:paddingTop">9dp</item>
+        <item name="android:paddingBottom">9dp</item>
+        <item name="android:layout_marginTop">6dp</item>
+        <item name="android:layout_marginBottom">12dp</item>
     </style>
 
     <style name="Theme.Momiji.Voice" parent="@android:style/Theme.Translucent.NoTitleBar.Fullscreen">
@@ -24,16 +88,17 @@
 
     <style name="Chip">
         <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_height">40dp</item>
-        <item name="android:layout_marginEnd">10dp</item>
-        <item name="android:paddingStart">14dp</item>
-        <item name="android:paddingEnd">16dp</item>
-        <item name="android:gravity">center_vertical</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:layout_marginEnd">8dp</item>
+        <item name="android:paddingStart">11dp</item>
+        <item name="android:paddingEnd">11dp</item>
+        <item name="android:gravity">center</item>
         <item name="android:background">@drawable/chip_bg</item>
         <item name="android:textColor">@color/chip_fg</item>
         <item name="android:drawableTint">@color/chip_fg</item>
-        <item name="android:drawablePadding">8dp</item>
-        <item name="android:textSize">14sp</item>
+        <item name="android:drawablePadding">6dp</item>
+        <item name="android:textSize">15sp</item>
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:singleLine">true</item>
         <item name="android:focusable">true</item>

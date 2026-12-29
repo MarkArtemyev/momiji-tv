@@ -3,7 +3,6 @@
 
   const DAYS = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
   const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
-  const LEAF_COLORS = ['#e2513a', '#ff7a3d', '#ffb347', '#c73a3a', '#f08a3c', '#d94a2b', '#ffcf6b'];
   const DIRS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
 
   let data = null;
@@ -25,118 +24,14 @@
   const cmd = (name, params) => {
     location.href = 'momiji://' + name + (params ? '?' + new URLSearchParams(params) : '');
   };
-  const afterLoad = (fn) => {
-    if (document.readyState === 'complete') fn();
-    else addEventListener('load', fn, { once: true });
-  };
-
   function clock() {
     const d = new Date();
     const h = d.getHours();
     $('#time').textContent = String(h).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-    $('#date').textContent = DAYS[d.getDay()] + ', ' + d.getDate() + ' ' + MONTHS[d.getMonth()];
-    const [ru, jp] = h < 5 ? ['Доброй ночи', '秋の夜']
-      : h < 12 ? ['Доброе утро', '秋の朝']
-      : h < 18 ? ['Добрый день', '秋の昼']
-      : ['Добрый вечер', '秋の夕暮れ'];
-    $('#greet .ru').textContent = ru;
-    $('#greet .jp').textContent = jp;
-  }
-
-  function leaves() {
-    const box = $('#leaves');
-    for (let i = 0; i < 14; i++) {
-      const el = document.createElement('div');
-      el.className = 'leaf';
-      const size = 16 + Math.random() * 22;
-      const fall = 10 + Math.random() * 10;
-      el.style.left = (Math.random() * 100).toFixed(1) + '%';
-      el.style.width = el.style.height = size.toFixed(0) + 'px';
-      el.style.animationDuration = fall.toFixed(1) + 's';
-      el.style.animationDelay = (-Math.random() * fall).toFixed(1) + 's';
-      el.style.opacity = (0.7 + Math.random() * 0.3).toFixed(2);
-      el.style.setProperty('--drift', (Math.random() * 160 - 80).toFixed(0) + 'px');
-      el.innerHTML = '<svg viewBox="0 0 100 100"><use href="#leaf" fill="' + LEAF_COLORS[i % LEAF_COLORS.length] + '"/></svg>';
-      el.firstChild.style.animationDuration = (3 + Math.random() * 4).toFixed(1) + 's';
-      box.appendChild(el);
-    }
-  }
-
-  const rnd = (min, max) => min + Math.random() * (max - min);
-  const still = () => {
-    const c = document.documentElement.classList;
-    return document.hidden || c.contains('reduce-motion') || c.contains('page-hidden');
-  };
-  const once = (el) => el.addEventListener('animationend', (e) => { if (e.target === el) el.remove(); });
-
-  function every(min, max, fn) {
-    setTimeout(() => {
-      if (!still()) fn();
-      every(min, max, fn);
-    }, rnd(min, max) * 1000);
-  }
-
-  function sparks() {
-    const box = $('#sparks');
-    for (let i = 0; i < 18; i++) {
-      const el = document.createElement('div');
-      el.className = 'spark';
-      const size = rnd(5, 14);
-      const time = rnd(9, 17);
-      el.style.left = (i % 3 ? rnd(45, 98) : rnd(4, 60)).toFixed(1) + '%';
-      el.style.top = rnd(48, 100).toFixed(1) + '%';
-      el.style.width = el.style.height = size.toFixed(0) + 'px';
-      el.style.animationDuration = time.toFixed(1) + 's';
-      el.style.animationDelay = (-rnd(0, time)).toFixed(1) + 's';
-      el.style.setProperty('--sway', rnd(-40, 40).toFixed(0) + 'px');
-      el.innerHTML = '<i></i>';
-      el.firstChild.style.animationDuration = rnd(1.2, 2.8).toFixed(1) + 's';
-      box.appendChild(el);
-    }
-  }
-
-  function gust() {
-    const box = $('#leaves');
-    const count = 5 + Math.floor(Math.random() * 4);
-    for (let i = 0; i < count; i++) {
-      const el = document.createElement('div');
-      el.className = 'gust';
-      el.style.left = rnd(70, 98).toFixed(1) + '%';
-      el.style.top = rnd(0, 32).toFixed(1) + '%';
-      el.style.width = el.style.height = rnd(14, 34).toFixed(0) + 'px';
-      el.style.animationDuration = rnd(5, 8).toFixed(1) + 's';
-      el.style.animationDelay = (i * 0.18 + rnd(0, 0.3)).toFixed(2) + 's';
-      el.style.setProperty('--dx', rnd(-105, -55).toFixed(0) + 'vw');
-      el.style.setProperty('--dy', rnd(30, 75).toFixed(0) + 'vh');
-      el.innerHTML = '<svg viewBox="0 0 100 100"><use href="#leaf" fill="' + LEAF_COLORS[Math.floor(Math.random() * LEAF_COLORS.length)] + '"/></svg>';
-      el.firstChild.style.animationDuration = rnd(1.1, 2.2).toFixed(1) + 's';
-      once(el);
-      box.appendChild(el);
-    }
-  }
-
-  function birds() {
-    const box = $('#birds');
-    const count = 3 + Math.floor(Math.random() * 3);
-    const top = rnd(10, 30);
-    const time = rnd(24, 32);
-    const rise = rnd(-12, 4);
-    for (let i = 0; i < count; i++) {
-      const el = document.createElement('div');
-      el.className = 'bird';
-      const scale = i ? rnd(0.65, 0.9) : 1;
-      el.style.top = (top + (i ? rnd(-4, 5) : 0)).toFixed(1) + '%';
-      el.style.width = (22 * scale).toFixed(0) + 'px';
-      el.style.height = (10 * scale).toFixed(0) + 'px';
-      el.style.animationDuration = time.toFixed(1) + 's';
-      el.style.animationDelay = (i * rnd(0.5, 1.1)).toFixed(2) + 's';
-      el.style.setProperty('--bob', rnd(-3, 3).toFixed(1) + 'vh');
-      el.style.setProperty('--rise', (rise + rnd(-2, 2)).toFixed(1) + 'vh');
-      el.innerHTML = '<svg viewBox="0 0 40 16"><path d="M0 9Q9 1 20 9Q31 1 40 9Q31 5 20 13Q9 5 0 9Z"/></svg>';
-      el.firstChild.style.animationDuration = rnd(0.38, 0.55).toFixed(2) + 's';
-      once(el);
-      box.appendChild(el);
-    }
+    $('#weekday').textContent = DAYS[d.getDay()];
+    $('#date').textContent = d.getDate() + ' ' + MONTHS[d.getMonth()];
+    $('#greet').textContent = h < 5 ? 'Доброй ночи' : h < 12 ? 'Доброе утро'
+      : h < 18 ? 'Добрый день' : 'Добрый вечер';
   }
 
   function shortcut(t, recent) {
@@ -145,14 +40,18 @@
     b.dataset.key = (recent ? 'r:' : 't:') + t.url;
     const label = (t.title || '').trim() || host(t.url);
     // Keep the host names of favorites and recent pages on this device.
-    if (!recent) {
-      const ico = document.createElement('span');
-      ico.className = 'ico';
-      ico.setAttribute('aria-hidden', 'true');
-      ico.style.setProperty('--h', hue(host(t.url)));
+    const ico = document.createElement('span');
+    ico.className = 'ico';
+    ico.setAttribute('aria-hidden', 'true');
+    const key = host(t.url);
+    const mark = window.momijiBrand(key);
+    if (mark) ico.appendChild(mark);
+    else {
+      ico.classList.add('letter');
+      ico.style.setProperty('--h', hue(key));
       ico.textContent = (Array.from(label)[0] || '?').toUpperCase();
-      b.appendChild(ico);
     }
+    b.appendChild(ico);
     const name = document.createElement('span');
     name.className = 'name';
     name.textContent = label;
@@ -169,7 +68,7 @@
   function setEditing(value) {
     editing = value;
     $('main').classList.toggle('editing', value);
-    $('#edit').textContent = value ? 'Готово' : 'Изменить';
+    $('#edit span').textContent = value ? 'Готово' : 'Изменить';
     $('#edit').setAttribute('aria-pressed', String(value));
     document.querySelectorAll('[data-key]').forEach(el => {
       if (value) el.setAttribute('aria-label', 'Убрать ' + el.querySelector('.name').textContent);
@@ -184,6 +83,7 @@
     // A refresh can switch the active profile. Never apply a pending removal to new data.
     if (modal === $('#confirm')) back();
     document.documentElement.classList.toggle('reduce-motion', !!d.reducedMotion);
+    window.winterScene.sync();
     data = d;
     const keep = current && current.dataset.key;
     const row = keep && current.parentElement;
@@ -195,17 +95,18 @@
     const recent = available && remember ? d.recent || [] : [];
     $('#recent').replaceChildren(...recent.map(t => shortcut(t, true)));
     $('#recentWrap').hidden = recent.length === 0;
+    $('main').classList.toggle('no-recent', !recent.length);
     $('#resume').hidden = !available || !remember || !d.resume;
     $('#resume span').textContent = $('#resume').hidden ? '' : d.resume.title || host(d.resume.url);
     $('#history').disabled = !available;
-    $('#history').textContent = !available ? 'История · нет связи с Home' :
+    $('#history span').textContent = !available ? 'История · нет связи с Home' :
       remember ? 'История' : 'История выключена';
     $('#historyHelp').textContent = (remember
       ? 'Сохраняются недавние сайты и вкладки. При отключении старые записи будут скрыты.'
       : 'Новые сайты и вкладки не сохраняются. При включении старые записи снова появятся.') +
       ' Входы на сайты остаются общими для всех профилей.';
     $('#remember').textContent = remember ? 'Отключить' : 'Включить';
-    $('#engine').textContent = 'Поиск: ' + (d.engine === 'yandex' ? 'Яндекс' : 'Google');
+    $('#engine span').textContent = 'Поиск: ' + (d.engine === 'yandex' ? 'Яндекс' : 'Google');
     $('#edit').hidden = !d.tiles.length && !recent.length;
     setEditing(editing && !$('#edit').hidden);
 
@@ -312,7 +213,23 @@
     focus($('#no'));
   }
 
+  // The landscape opens only on request. A wake-up gesture never opens a site.
+  let landscape = false;
+  let wakeKey = null;
+  function showScene(value) {
+    landscape = value;
+    document.documentElement.classList.toggle('landscape', value);
+    if (value) {
+      $('main').setAttribute('aria-hidden', 'true');
+      if (current) current.blur();
+    } else {
+      $('main').removeAttribute('aria-hidden');
+      focus($('#landscape'));
+    }
+  }
+
   function back() {
+    if (landscape) { showScene(false); return true; }
     if (modal === $('#confirm')) $('#no')._go();
     else if (modal) $('#done')._go();
     else if (editing) { setEditing(false); focus($('#edit')); }
@@ -321,6 +238,12 @@
   }
 
   addEventListener('keydown', (e) => {
+    if (landscape || (wakeKey === e.key && e.repeat)) {
+      e.preventDefault();
+      wakeKey = e.key;
+      if (landscape) showScene(false);
+      return;
+    }
     if (e.key === 'Escape' && back()) e.preventDefault();
     if (DIRS[e.key] || e.key === 'Enter' || e.key === ' ' || e.key === 'Tab') setInputMode('keys');
     if (e.key === 'Tab') {
@@ -346,6 +269,7 @@
   });
 
   addEventListener('keyup', (e) => {
+    if (e.key === wakeKey) { e.preventDefault(); wakeKey = null; return; }
     if (e.key !== 'Enter' && e.key !== ' ') return;
     e.preventDefault();
     const press = held;
@@ -359,9 +283,11 @@
   });
 
   addEventListener('blur', () => {
+    wakeKey = null;
     if (held) held.target.classList.remove('press');
     held = null;
   });
+  $('#landscape')._go = () => showScene(true);
   $('#menu')._go = () => cmd('menu');
   $('#resume')._go = () => cmd('resume');
   $('#edit')._go = () => {
@@ -387,6 +313,7 @@
   $('#agent')._go = () => cmd('agent');
   $('#remote')._go = () => cmd('remote');
   addEventListener('click', e => {
+    if (landscape) { e.preventDefault(); showScene(false); return; }
     const el = e.target.closest('.nav');
     if (el && !el.disabled && el._go && (!modal || modal.contains(el))) {
       setInputMode('pointer'); focus(el); el._go();
@@ -394,7 +321,7 @@
   });
   addEventListener('pointermove', e => {
     // Chromium may refresh hover hit testing under a stationary mouse as the layout changes.
-    if (e.movementX || e.movementY || e.buttons) setInputMode('pointer');
+    if (!landscape && (e.movementX || e.movementY || e.buttons)) setInputMode('pointer');
   }, { passive: true });
   addEventListener('pointerdown', () => setInputMode('pointer'), { passive: true });
   addEventListener('focusin', e => {
@@ -404,29 +331,17 @@
   window.momiji = {
     render,
     setInputMode,
-    setActive(active) { document.documentElement.classList.toggle('page-hidden', !active); },
+    setActive(active) {
+      document.documentElement.classList.toggle('page-hidden', !active);
+      window.winterScene.sync();
+    },
     back,
   };
 
   clock();
   setInterval(clock, 15000);
-  leaves();
-  sparks();
   focus($('#search'));
-  setTimeout(() => { if (!still()) gust(); }, 3500);
-  every(16, 32, gust);
-
-  afterLoad(() => {
-    const art = new Image();
-    art.onload = () => {
-      $('#art').style.backgroundImage = 'url(art.jpg)';
-      $('#scene').classList.add('art');
-      setTimeout(() => { if (!still()) birds(); }, 6000);
-      every(45, 75, birds);
-    };
-    art.src = 'art.jpg';
-  });
-
+  // File previews use only the shipped favorites. Browsing history is supplied by Android.
   if (location.protocol === 'file:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
     render({
       engine: 'google',
@@ -444,10 +359,7 @@
         { title: 'Пикабу', url: 'https://pikabu.ru/' },
         { title: 'Дзен', url: 'https://dzen.ru/' },
       ],
-      recent: [
-        { title: 'Аниме осени 2026', url: 'https://shikimori.io/animes' },
-        { title: 'Lo-fi радио', url: 'https://www.youtube.com/' },
-      ],
+      recent: [],
     });
   }
 })();

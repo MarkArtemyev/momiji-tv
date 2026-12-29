@@ -47,3 +47,8 @@ data class MediaCard(
 
 data class FeedSection(val key: String, val title: String, val cards: List<MediaCard>)
 enum class PerformanceMode { LITE, BALANCED, CINEMA }
+
+/** Wallpaper selection is shared by the display. Each profile keeps its own effects and layout. */
+enum class HomeWallpaper(val title: String) {
+    WINTER("Зимний вечер"), AUTUMN("Осенние горы"), CUSTOM("Моя фотография")
+}

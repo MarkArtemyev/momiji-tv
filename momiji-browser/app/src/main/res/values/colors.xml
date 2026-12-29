@@ -1,11 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="dusk">#FF1B1020</color>
-    <color name="ink">#FF2A140C</color>
-    <color name="cream">#FFFFF3E0</color>
-    <color name="amber">#FFFFB347</color>
-    <color name="persimmon">#FFFF7A3D</color>
-    <color name="maple">#FFE2513A</color>
-    <color name="plum">#FF6B3A5E</color>
-    <color name="hint">#99F6D7A7</color>
+    <color name="dusk">#071327</color>
+    <color name="ink">#0C1C35</color>
+    <color name="glass">#F5172B45</color>
+    <color name="glass_edge">#627EABD3</color>
+    <color name="cream">#FAFAF6</color>
+    <color name="hint">#BFD0E8</color>
+    <color name="ice">#BBE5FF</color>
+    <color name="snow">#EBF8FF</color>
+    <color name="vermilion">#FF664D</color>
+    <color name="highlight">#554DA6EC</color>
+    <color name="cursor_glow">#21B9E4FF</color>
+    <color name="cursor_glass">#603B81B6</color>
+    <color name="cursor_edge">#E6071327</color>
+    <color name="player_rail">#DF0C1C35</color>
+    <color name="player_available">#ACC1D5EC</color>
+    <color name="player_remaining">#5989A6C1</color>
 </resources>

@@ -51,6 +51,7 @@ import app.momiji.home.media.WatchRecord
 import app.momiji.home.model.*
 import app.momiji.home.ui.ArtworkLoader
 import app.momiji.home.ui.HomeBackdrop
+import app.momiji.home.ui.HomePalette
 import app.momiji.home.ui.HomeTileView
 import app.momiji.home.ui.CustomizeDialogs
 import app.momiji.home.ui.VisibleArtwork
@@ -123,8 +124,9 @@ class HomeActivity : Activity() {
     private var savedScroll = 0
     private var savedFocusTag: String? = null
     private var clock: TextView? = null
-    private val white = Color.rgb(248, 245, 239)
-    private val muted = Color.rgb(191, 195, 201)
+    private var winter = false
+    private val white get() = if (winter) HomePalette.SNOW else Color.rgb(248, 245, 239)
+    private val muted get() = if (winter) HomePalette.FROST else Color.rgb(191, 195, 201)
     private val confirmHomeReady = Runnable {
         if (active && hasWindowFocus()) HomeKeyService.homeReady(this)
     }
@@ -197,7 +199,7 @@ class HomeActivity : Activity() {
         active = true
         leavingForSystemHome = false
         artwork.resume()
-        backdrop.setWallpaper(store.wallpaperUri)
+        applyWallpaper()
         backdrop.setMode(store.performanceMode)
         applyScreen()
         main.removeCallbacks(minuteTick)
@@ -296,7 +298,8 @@ class HomeActivity : Activity() {
             ValueAnimator.areAnimatorsEnabled() && !getSystemService(PowerManager::class.java).isPowerSaveMode &&
             !ScreenPlan.tuning(store.screenPreset).calmAmbient
         val effect=if (permitted) runCatching { AmbientEffect.valueOf(layout.ambientEffect) }.getOrDefault(AmbientEffect.OFF) else AmbientEffect.OFF
-        val colors=intArrayOf(profile.accent,Color.rgb(255,181,91),Color.rgb(114,225,171),Color.rgb(193,162,255),Color.rgb(153,215,255))
+        val colors=intArrayOf(if (effect == AmbientEffect.SNOW) HomePalette.SNOW else profile.accent,
+            Color.rgb(255,181,91),Color.rgb(114,225,171),Color.rgb(193,162,255),Color.rgb(153,215,255))
         ambient.configure(effect,layout.ambientIntensity,floatArrayOf(.6f,1f,1.4f)[layout.ambientSpeed],colors[layout.ambientColor])
         ambient.visibility=if (page==Page.HOME && effect!=AmbientEffect.OFF) View.VISIBLE else View.GONE
         ambient.setRunning(active && hasWindowFocus() && page==Page.HOME && effect!=AmbientEffect.OFF)
@@ -420,6 +423,9 @@ class HomeActivity : Activity() {
         tiles.clear()
         header.removeAllViews()
         content.removeAllViews()
+        // The scrollable row itself is the window onto its longer strip of cards.
+        // Keep room inside each window for the focused card to grow.
+        content.clipChildren = winter && page == Page.HOME
         val profile = store.activeProfile()
         currentLayout = store.layout(profile.id)
         currentAliases = store.aliases(profile.id)
@@ -430,9 +436,16 @@ class HomeActivity : Activity() {
         val brand = text("MOMIJI  HOME", 13f, white).apply {
             letterSpacing = .14f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            if (winter) {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.home_maple_mark, 0, 0, 0)
+                compoundDrawablePadding = dp(8)
+                gravity = Gravity.CENTER_VERTICAL
+            }
         }
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
-        headerAction(if (page == Page.HOME) "Домой ·" else "Домой", 72, accent, "nav:home") { changePage(Page.HOME) }
+        headerAction(if (!winter && page == Page.HOME) "Домой ·" else "Домой", 72, accent, "nav:home") { changePage(Page.HOME) }
         headerAction("Приложения", 102, accent, "nav:apps") { changePage(Page.APPS) }
         headerAction("Игры", 65, accent, "nav:games") { changePage(Page.GAMES) }
         headerAction(profile.name.take(15), 112, accent, "nav:profile") { showProfiles() }
@@ -467,14 +480,17 @@ class HomeActivity : Activity() {
         val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
         val greeting = when (hour) { in 5..11 -> "Доброе утро"; in 12..16 -> "Добрый день"; in 17..22 -> "Добрый вечер"; else -> "Тихой ночи" }
         val title = when (page) { Page.HOME -> greeting; Page.APPS -> "Твои приложения"; Page.GAMES -> "Игровая комната" }
-        content.addView(text(title, 32f, white).apply { typeface = Typeface.create("sans-serif-light", Typeface.NORMAL) })
+        content.addView(text(title, if (winter) 35f else 32f, white).apply {
+            typeface = Typeface.create(if (winter) "sans-serif" else "sans-serif-light", Typeface.NORMAL)
+        })
         val mode = modeLabel(store.performanceMode)
         val caption = when (page) {
             Page.HOME -> "${SimpleDateFormat("EEEE, d MMMM", Locale("ru")).format(Date())}  ·  $mode  ·  ${networkLabel()}"
             Page.APPS -> if (search.isEmpty()) "${categoryFilter?.let { id -> store.categories(profile.id).firstOrNull { it.id == id }?.name } ?: "Все приложения"}  ·  Удерживай OK для настройки карточки" else "Поиск: $search"
             Page.GAMES -> "Игры и быстрый запуск  ·  Фон Momiji приостанавливается во время игры"
         }
-        content.addView(text(caption, 12f, muted), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(22) })
+        content.addView(text(caption, if (winter) 13f else 12f, muted),
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(if (winter) 28 else 22) })
     }
 
     private fun renderHome(profile: HomeProfile) {
@@ -492,9 +508,10 @@ class HomeActivity : Activity() {
             watching.forEach { record ->
                 val position = timeLabel(record.position)
                 val duration = timeLabel(record.duration)
-                val tile = makeTile(record.title, "$position / $duration  ·  Momiji", "media", profile.accent,"watch:${record.id}")
+                val times = if (winter) "$position / $duration" else "$position / $duration  ·  Momiji"
+                val tile = makeTile(record.title, times, "media", profile.accent,"watch:${record.id}")
                 tile.progress = (record.position.toFloat()/record.duration.coerceAtLeast(1)).coerceIn(0f,1f)
-                tile.badge = "MOMIJI"
+                if (!winter) tile.badge = "MOMIJI"
                 tile.setOnClickListener {
                     launchIntent(Intent(Intent.ACTION_VIEW, Uri.parse(record.page)).setPackage("app.momiji.tv")
                         .putExtra("momiji_continue", true).putExtra("momiji_content", record.contentId))
@@ -664,16 +681,28 @@ class HomeActivity : Activity() {
 
     private fun newRow(title: String?): LinearLayout {
         if (title != null) sectionTitle(title)
+        // Leave the fox and the lantern unobstructed on the winter home screen.
+        // The full app and game grids still span the entire TV.
+        val scene = winter && page == Page.HOME
+        val inset = dp(if (scene) 8 else 5)
         val viewport = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             clipChildren = false
             clipToPadding = false
-            setPadding(dp(5), dp(5), dp(5), dp(8))
+            if (scene && store.performanceMode != PerformanceMode.LITE) {
+                isHorizontalFadingEdgeEnabled = true
+                setFadingEdgeLength(dp(24))
+            }
+            setPadding(inset, dp(5), inset, dp(8))
             setOnScrollChangeListener { _,_,_,_,_ -> visibleArtwork.updateSoon() }
         }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; clipToPadding = false }
         viewport.addView(row, FrameLayout.LayoutParams(-2, -2))
-        content.addView(viewport, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = dp(-5); rightMargin = dp(-5); bottomMargin = dp(15) })
+        content.addView(viewport, LinearLayout.LayoutParams(-1, -2).apply {
+            leftMargin = -inset
+            rightMargin = if (scene) (resources.displayMetrics.widthPixels * .30f).toInt() - dp(40) else -inset
+            bottomMargin = dp(15)
+        })
         return row
     }
 
@@ -682,7 +711,7 @@ class HomeActivity : Activity() {
             LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
     }
 
-    private fun makeTile(label: String, sub: String, kind: String, tint: Int, tag: String): HomeTileView = HomeTileView(this).apply {
+    private fun makeTile(label: String, sub: String, kind: String, tint: Int, tag: String): HomeTileView = HomeTileView(this, winter).apply {
         title = label
         subtitle = sub
         accent = tint
@@ -705,6 +734,7 @@ class HomeActivity : Activity() {
 
     private fun headerAction(label: String, width: Int, tint: Int, tag: String, action: () -> Unit) {
         val tile = makeTile(label, "", "action", tint, tag)
+        if (winter) tile.isSelected = tag == "nav:${page.name.lowercase(Locale.ROOT)}"
         tile.setOnClickListener { action() }
         header.addView(tile, LinearLayout.LayoutParams(dp(width), dp(36)).apply { leftMargin = dp(5) })
     }
@@ -838,7 +868,7 @@ class HomeActivity : Activity() {
             "Экран и Mini-LED · ${store.screenPreset.title}", "Оформление профиля", "Мои категории", "Профили", "Перенос настроек",
             "Производительность · ${modeLabel(store.performanceMode)}",
             "Анимации · ${if (store.animationsEnabled) "включены" else "выключены"}",
-            "Выбрать свои обои", "Вернуть фон Momiji", "Скрытые приложения",
+            "Фон · ${store.wallpaperChoice.title}", "Свои обои", "Скрытые приложения",
             "Карточки сервисов", "Медиапульт и уведомления", "Настройки Android", "Открыть системный лаунчер", "О Momiji Home", "Состояние устройства", "Атмосферные эффекты", "Сеть и защита Momiji"
         )
         AlertDialog.Builder(this).setTitle("Настроить свой экран").setItems(labels) { _, which ->
@@ -850,8 +880,8 @@ class HomeActivity : Activity() {
                 4 -> showBackup()
                 5 -> showPerformance()
                 6 -> { store.animationsEnabled = !store.animationsEnabled; render(true) }
-                7 -> chooseWallpaper()
-                8 -> resetWallpaper()
+                7 -> chooseScene()
+                8 -> chooseWallpaper()
                 9 -> showHiddenApps()
                 10 -> requestTvCards()
                 11 -> launchIntent(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -967,11 +997,11 @@ class HomeActivity : Activity() {
     private fun showAmbientSettings() {
         val id=store.activeProfile().id
         val layout=store.layout(id)
-        val effectNames=arrayOf("Выключены","Кленовые листья","Светлячки","Звёзды")
-        val effectValues=arrayOf("OFF","MAPLE","FIREFLIES","STARS")
+        val effectNames=arrayOf("Выключены","Кленовые листья","Светлячки","Звёзды","Снег")
+        val effectValues=arrayOf("OFF","MAPLE","FIREFLIES","STARS","SNOW")
         val densityNames=arrayOf("Редкие","Средние","Густые")
         val speedNames=arrayOf("Медленно","Обычно","Быстро")
-        val colorNames=arrayOf("Цвет профиля","Янтарь","Нефрит","Лаванда","Лёд")
+        val colorNames=arrayOf(if (layout.ambientEffect == "SNOW") "Снежный белый" else "Цвет профиля","Янтарь","Нефрит","Лаванда","Лёд")
         val effectIndex=effectValues.indexOf(layout.ambientEffect).coerceAtLeast(0)
         AlertDialog.Builder(this).setTitle("Атмосфера · ${store.activeProfile().name}")
             .setItems(arrayOf("Эффект · ${effectNames[effectIndex]}","Плотность · ${densityNames[layout.ambientIntensity]}",
@@ -1054,12 +1084,36 @@ class HomeActivity : Activity() {
         if (requestCode == 21) refresh()
     }
 
+    private fun applyWallpaper() {
+        val choice = store.wallpaperChoice
+        winter = choice == HomeWallpaper.WINTER
+        backdrop.setWallpaper(choice, store.wallpaperUri)
+    }
+
+    private fun chooseScene() {
+        val choices = HomeWallpaper.entries.filter { it != HomeWallpaper.CUSTOM || store.wallpaperUri != null }
+        AlertDialog.Builder(this).setTitle("Фон главного экрана")
+            .setSingleChoiceItems(choices.map { it.title }.toTypedArray(), choices.indexOf(store.wallpaperChoice)) { dialog, which ->
+                wallpaperVersion++
+                wallpaperJob?.cancel(true)
+                store.wallpaperChoice = choices[which]
+                applyWallpaper()
+                dialog.dismiss()
+                render(true)
+            }.setNegativeButton("Закрыть", null).show()
+    }
+
     private fun chooseWallpaper() {
-        AlertDialog.Builder(this).setTitle("Свои обои").setItems(arrayOf("Выбрать файл", "Из папки Momiji", "Вернуть фон Momiji")) { _, which ->
+        val labels = mutableListOf("Выбрать файл", "Из папки Momiji")
+        if (store.wallpaperUri != null) labels.add("Убрать сохранённую фотографию")
+        AlertDialog.Builder(this).setTitle("Свои обои").setItems(labels.toTypedArray()) { _, which ->
             when (which) {
                 0 -> chooseWallpaperDocument()
                 1 -> chooseMediaFolderWallpaper()
-                2 -> resetWallpaper()
+                2 -> AlertDialog.Builder(this).setTitle("Убрать фотографию из Momiji?")
+                    .setMessage("Momiji удалит свою копию. Чтобы сохранить фотографию и выбрать другой фон, открой «Фон» в настройках.")
+                    .setPositiveButton("Убрать") { _, _ -> resetWallpaper() }
+                    .setNegativeButton("Отмена", null).show()
             }
         }.setNegativeButton("Закрыть", null).show()
     }
@@ -1116,7 +1170,8 @@ class HomeActivity : Activity() {
                     if (isDestroyed || generation != wallpaperVersion) { file.delete(); return@post }
                     val old = store.wallpaperUri
                     store.wallpaperUri = Uri.fromFile(file).toString()
-                    backdrop.setWallpaper(store.wallpaperUri)
+                    applyWallpaper()
+                    render(true)
                     old?.let { previous -> runCatching {
                         val uri = Uri.parse(previous)
                         if (uri.scheme == "file") {
@@ -1136,7 +1191,11 @@ class HomeActivity : Activity() {
     private fun resetWallpaper() {
         wallpaperVersion++; wallpaperJob?.cancel(true)
         val previous = store.wallpaperUri
-        store.wallpaperUri = null; backdrop.setWallpaper(null); render(true)
+        val oldChoice = store.wallpaperChoice
+        store.wallpaperUri = null
+        if (oldChoice == HomeWallpaper.AUTUMN) store.wallpaperChoice = oldChoice
+        applyWallpaper()
+        render(true)
         previous?.let { runCatching {
             val uri = Uri.parse(it)
             if (uri.scheme == "file") {
@@ -1400,6 +1459,7 @@ class HomeActivity : Activity() {
     }
     private fun text(value: String, size: Float, color: Int) = TextView(this).apply {
         text = value; textSize = size; setTextColor(color); includeFontPadding = false
+        if (winter) setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), 0xdd071327.toInt())
     }
     private fun timeLabel(ms: Long): String {
         val seconds=(ms/1000).coerceAtLeast(0)

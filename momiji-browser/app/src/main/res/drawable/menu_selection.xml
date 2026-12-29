@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:insetLeft="10dp" android:insetRight="10dp"
+    android:insetTop="2dp" android:insetBottom="2dp">
+    <shape>
+        <corners android:radius="11dp" />
+        <solid android:color="#2A5075" />
+        <stroke android:width="2dp" android:color="@color/ice" />
+    </shape>
+</inset>

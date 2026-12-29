@@ -6,8 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
-import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
+import android.graphics.Typeface
 import android.view.Gravity
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -36,7 +35,9 @@ import androidx.media3.exoplayer.analytics.PlaybackStatsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommands
+import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.R as PlayerUi
 import java.net.URI
 
 /** Optional native playback for discoverable HTTP media; the web player remains the fallback. */
@@ -121,6 +122,15 @@ class PlayerActivity : Activity(), RemoteControl.Target {
             setShowNextButton(false)
             setShowPreviousButton(false)
             controllerShowTimeoutMs = 4000
+            findViewById<View>(PlayerUi.id.exo_bottom_bar)?.setBackgroundColor(getColor(R.color.player_rail))
+            findViewById<TextView>(PlayerUi.id.exo_position)?.setTextColor(getColor(R.color.snow))
+            findViewById<TextView>(PlayerUi.id.exo_duration)?.setTextColor(getColor(R.color.hint))
+            (findViewById<View>(PlayerUi.id.exo_progress) as? DefaultTimeBar)?.apply {
+                setPlayedColor(getColor(R.color.vermilion))
+                setBufferedColor(getColor(R.color.player_available))
+                setUnplayedColor(getColor(R.color.player_remaining))
+                setScrubberColor(getColor(R.color.snow))
+            }
         }
         frameRate = FrameRateMatcher(this, view)
         root = FrameLayout(this)
@@ -130,19 +140,19 @@ class PlayerActivity : Activity(), RemoteControl.Target {
         val d = resources.displayMetrics.density
         menu = TextView(this).apply {
             setText(R.string.video_menu)
-            setTextColor(0xFFFFD39A.toInt())
+            setBackgroundResource(R.drawable.chip_bg)
+            setTextColor(getColorStateList(R.color.chip_fg))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_tune, 0, 0, 0)
+            compoundDrawableTintList = getColorStateList(R.color.chip_fg)
+            compoundDrawablePadding = (9 * d).toInt()
+            minHeight = (48 * d).toInt()
             textSize = 16f
             gravity = Gravity.CENTER
             setPadding((18 * d).toInt(), (12 * d).toInt(), (18 * d).toInt(), (12 * d).toInt())
-            background = GradientDrawable().apply {
-                setColor(0xDF251C2D.toInt())
-                cornerRadius = 12 * d
-                setStroke((1 * d).toInt().coerceAtLeast(1), 0x70FFB347)
-            }
             isFocusable = true
             isClickable = true
             setOnFocusChangeListener { _, focused ->
-                setTextColor(if (focused) Color.WHITE else 0xFFFFD39A.toInt())
                 scaleX = if (focused) 1.05f else 1f
                 scaleY = scaleX
             }

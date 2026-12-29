@@ -24,8 +24,8 @@ Momiji Home is an Android TV launcher with local profiles and customizable layou
 
 | Component | What it does | Version |
 | --- | --- | --- |
-| **Momiji Home** | Native launcher with profiles, categories, custom artwork and local watch history | **0.4.2** |
-| **Momiji Browser** | WebView browser with remote navigation, filtering and a Media3 video player | **0.3.2** |
+| **Momiji Home** | Native launcher with profiles, categories, custom artwork and local watch history | **0.4.3** |
+| **Momiji Browser** | WebView browser with remote navigation, filtering and a Media3 video player | **0.3.3** |
 | **Network core** | Shared filtering, TCP/SOCKS5 routing and optional encrypted DNS | Shared source |
 
 These versions describe this source tree. Check the tag on the [download page](https://github.com/MarkArtemyev/momiji-tv/releases) for published builds.

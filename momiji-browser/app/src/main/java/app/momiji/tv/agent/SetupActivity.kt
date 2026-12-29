@@ -177,7 +177,7 @@ class SetupActivity : Activity() {
             for (i in 0 until v.childCount) pop(v.getChildAt(i))
         } else if (v.isFocusable) {
             v.setOnFocusChangeListener { view, has ->
-                val s = if (has) 1.08f else 1f
+                val s = if (has) 1.05f else 1f
                 view.animate().scaleX(s).scaleY(s).setDuration(120).start()
             }
         }

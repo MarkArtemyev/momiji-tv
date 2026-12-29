@@ -3,9 +3,7 @@ package app.momiji.tv
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
-import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.text.InputFilter
@@ -23,21 +21,28 @@ class NetworkSettingsActivity: Activity() {
     private var filterStatus: TextView?=null
     private var filterButton: TextView?=null
     private val worker=Executors.newSingleThreadExecutor { r -> Thread(r,"Momiji-NetCheck").apply { isDaemon=true } }
-    private val amber=0xffffb347.toInt()
     private var currentHost=""
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         prefs=ProtectionPreferences(this); store=Store(this); NetworkRoute.configure(prefs.config()); AdBlock.init(this)
         currentHost=intent.getStringExtra("page")?.let { runCatching { Uri.parse(it).takeIf { uri -> uri.scheme in setOf("http","https") }?.host }.getOrNull() }.orEmpty()
-        val scroll=ScrollView(this).apply { setBackgroundColor(0xff11151c.toInt()); isFillViewport=true }
-        body=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(40),dp(24),dp(40),dp(32)) }
+        val scroll=ScrollView(this).apply { setBackgroundResource(R.drawable.setup_bg); isFillViewport=true }
+        body=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(44),dp(28),dp(44),dp(32)) }
         scroll.addView(body); setContentView(scroll); render()
         worker.execute { FilterRepository.awaitReady(); runOnUiThread { if(!isDestroyed) refreshStatus() } }
     }
     private fun render() {
         body.removeAllViews()
-        body.addView(TextView(this).apply { text="Сеть и защита Momiji"; textSize=27f; setTextColor(Color.WHITE); typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL) })
-        body.addView(TextView(this).apply { text="Браузер и главный экран · настройки сохраняются на устройстве"; textSize=14f; setTextColor(0xffb7bfcb.toInt()); setPadding(0,dp(7),0,dp(18)) })
+        body.addView(TextView(this).apply {
+            text="Сеть и защита Momiji"
+            textSize=29f
+            setTextColor(getColor(R.color.cream))
+            typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
+            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_leaf,0,0,0)
+            compoundDrawablePadding=dp(12)
+            gravity=Gravity.CENTER_VERTICAL
+        })
+        body.addView(TextView(this).apply { text="Браузер и главный экран · настройки сохраняются на устройстве"; textSize=15f; setTextColor(getColor(R.color.hint)); setPadding(0,dp(7),0,dp(18)) })
         button("Реклама и трекеры · ${if(store.adBlock) "включена защита" else "выключена защита"}") { store.adBlock=!store.adBlock; render() }
         if(currentHost.isNotEmpty()) button("Этот сайт · ${if(prefs.siteAllowed(currentHost)) "исключение" else "фильтруется"} · $currentHost") {
             val allowed=prefs.allowedHosts.toMutableSet()
@@ -88,7 +93,7 @@ class NetworkSettingsActivity: Activity() {
                 runOnUiThread { if(!isDestroyed) AlertDialog.Builder(this).setTitle("Проверка соединения").setMessage(result).setPositiveButton("Готово",null).show() }
             }
         } }
-        filterStatus=TextView(this).apply { textSize=13f; setTextColor(0xffb7bfcb.toInt()); setPadding(0,dp(14),0,dp(10)) }
+        filterStatus=TextView(this).apply { textSize=15f; setTextColor(getColor(R.color.hint)); setLineSpacing(dp(3).toFloat(),1f); setPadding(0,dp(14),0,dp(16)) }
         body.addView(filterStatus); refreshStatus()
         button("Как работает защита и где её пределы") { AlertDialog.Builder(this).setTitle("Защита внутри Momiji")
             .setMessage("Фильтры браузера учитывают адрес, тип запроса, сайт и исключения. Главный экран блокирует рекламные и отслеживающие домены при загрузке картинок. Чужие приложения и системный трафик эти настройки не фильтруют.\n\nTCP-разбиение меняет начальную отправку HTTPS без расшифровки и подмены сертификатов. VPN-слот Android не используется; IP не скрывается. Обход зависит от провайдера: блокировки по IP, UDP/QUIC и ограничения VPN-протоколов универсально не снимаются.\n\nSOCKS5 подключается к запущенному тобой ByeDPI или другому доверенному прокси. DoH отправляет DNS выбранному провайдеру по HTTPS. Если сайт сломался, добавь его в исключения или отключи обход. \n\nРеклама в видео: подставляются пустые VAST и заглушки рекламных SDK, чтобы плеер сразу переходил к фильму; из HLS-записей вырезаются вставленные сервером ролики (метки SCTE-35, правила \$hls, рекламные адреса). В прямых эфирах и при бесшовной вставке без меток ролики могут остаться. Реклама сторонних приложений, в том числе приложения YouTube, не фильтруется.")
@@ -99,7 +104,10 @@ class NetworkSettingsActivity: Activity() {
         AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(values,selected) { dialog,which -> apply(which); dialog.dismiss() }.setNegativeButton("Отмена",null).show()
     }
     private fun edit(title: String,hint: String,value: String,limit: Int,save: (String)->Unit) {
-        val input=EditText(this).apply { setText(value); this.hint=hint; textSize=15f; setTextColor(Color.WHITE); minLines=2; maxLines=8; filters=arrayOf(InputFilter.LengthFilter(limit)); setSelectAllOnFocus(true) }
+        val input=EditText(this,null,0,R.style.WinterField).apply {
+            setText(value); this.hint=hint; minLines=2; maxLines=8
+            filters=arrayOf(InputFilter.LengthFilter(limit)); setSelectAllOnFocus(true)
+        }
         val box=FrameLayout(this).apply { setPadding(dp(24),dp(12),dp(24),0); addView(input) }
         val dialog=AlertDialog.Builder(this).setTitle(title).setView(box).setPositiveButton("Сохранить",null).setNegativeButton("Отмена",null).create()
         dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -116,10 +124,15 @@ class NetworkSettingsActivity: Activity() {
     }
     private fun button(label: String,action: ()->Unit): TextView {
         val view=TextView(this).apply {
-            text=label; textSize=16f; setTextColor(Color.WHITE); gravity=Gravity.CENTER_VERTICAL; minHeight=dp(52); setPadding(dp(18),dp(12),dp(18),dp(12))
+            text=label
+            textSize=17f
+            setBackgroundResource(R.drawable.chip_bg)
+            setTextColor(getColorStateList(R.color.chip_fg))
+            gravity=Gravity.CENTER_VERTICAL
+            minHeight=dp(54)
+            setPadding(dp(20),dp(12),dp(20),dp(12))
             isFocusable=true; isClickable=true
-            fun style(focus: Boolean) { background=GradientDrawable().apply { setColor(if(focus) 0xff34313a.toInt() else 0xff202630.toInt()); cornerRadius=dp(12).toFloat(); setStroke(dp(1),if(focus) amber else 0xff353d49.toInt()) } }
-            style(false); setOnFocusChangeListener { _,focus -> style(focus) }; setOnClickListener { action() }
+            setOnClickListener { action() }
         }
         body.addView(view,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
         return view

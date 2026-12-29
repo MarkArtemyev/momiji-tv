@@ -18,20 +18,20 @@ class CursorView(context: Context, attrs: AttributeSet? = null) : View(context, 
     private var pressedLook = false
 
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x1AFFB347
+        color = context.getColor(R.color.cursor_glow)
     }
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x55FF7A3D }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.cursor_glass) }
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2.5f * d
-        color = 0xFFFFF3E0.toInt()
+        color = context.getColor(R.color.snow)
     }
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1.5f * d
-        color = 0xB32A140C.toInt()
+        color = context.getColor(R.color.cursor_edge)
     }
-    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFF7A3D.toInt() }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.vermilion) }
 
     private val fade = Runnable { animate().alpha(0f).setDuration(400).start() }
 

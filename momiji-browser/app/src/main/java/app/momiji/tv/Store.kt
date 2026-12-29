@@ -68,9 +68,9 @@ class Store(context: Context) {
         get() = prefs.getBoolean("effects", true)
         set(value) = prefs.edit().putBoolean("effects", value).apply()
 
-    var launches: Int
-        get() = prefs.getInt("launches", 0)
-        set(value) = prefs.edit().putInt("launches", value).apply()
+    var controlsHintShown: Boolean
+        get() = prefs.getBoolean("controls_hint_shown", prefs.getInt("launches", 0) > 0)
+        set(value) = prefs.edit().putBoolean("controls_hint_shown", value).apply()
 
     fun hasTile(url: String) = tiles.any { it.url == url }
 

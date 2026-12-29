@@ -2,9 +2,12 @@
 
 ## Unreleased
 
-### Browser 0.3.2 and Home 0.4.2
+### Browser 0.3.3 and Home 0.4.3
 
-- Long OK and a visible menu open browser controls. Favorites and recent sites have explicit edit and history controls. Initials replace external icon requests.
+- The winter start page and launcher share a moonlit mountain village and fox. Browser adds a full-screen landscape, snowfall, reflected light, a new toolbar and TV focus styles. The scene pauses when hidden and respects reduced motion.
+- Home offers a winter background, the original autumn scene and an optional snow effect. Imported wallpapers remain selected on upgrade.
+
+- Long OK and a visible menu open browser controls. Favorites and recent sites have explicit edit and history controls. Bundled icons and initials replace external icon requests.
 - D-pad navigation follows horizontally scrolling rows. Site preferences persist for focus, desktop view and images. Up to eight lightweight tabs and recent sites follow the active Home profile.
 - Browser matches playback positions to streams and drops detached players. Home tracks separate stream identities on a shared page. Updated startup logic preserves progress and distinguishes expired links, network problems and unsupported video.
 - Basic remote commands run locally after speech recognition. Gemini settings include a screenshot switch and a way to remove the saved key.
