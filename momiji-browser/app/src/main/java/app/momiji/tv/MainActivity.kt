@@ -103,6 +103,12 @@ class MainActivity : Activity(), RemoteControl.Target {
     private lateinit var chipFocus: TextView
     private lateinit var chipPlayer: TextView
     private val media = MediaCatalog()
+    private val radar = MovieRadar()
+    private lateinit var offer: TextView
+    private var suggested: MediaCatalog.Stream? = null
+    private var pendingMovie: String? = null
+    private var handingOff = false
+    private val hideOffer = Runnable { dismissOffer() }
     private val filters = Executors.newSingleThreadExecutor { r -> Thread(r, "page-filters").apply { isDaemon = true } }
     private val assetsLoader by lazy { WebViewAssetLoader.Builder().addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this)).build() }
     private val pageScript by lazy { assets.open("browser/page.js").bufferedReader().use { it.readText() } }
@@ -144,9 +150,7 @@ class MainActivity : Activity(), RemoteControl.Target {
                     val state = try { JSONObject(raw) } catch (_: Exception) { null }
                     mediaPollDelay = if (state?.optBoolean("hasMedia", true) == false) 6000L else 2000L
                     web.keepScreenOn = state?.optBoolean("playing") == true || customView != null
-                    state?.optJSONArray("sources")?.let { sources ->
-                        for (i in 0 until min(sources.length(), 12)) media.capture(sources.optString(i), direct = true)
-                    }
+                    watchMovie(MovieReport.read(state, media))
                     if (toolbarOpen) refreshChips()
                 }
             }
@@ -187,6 +191,8 @@ class MainActivity : Activity(), RemoteControl.Target {
         chipStar = findViewById(R.id.chip_star)
         chipFocus = findViewById(R.id.chip_focus)
         chipPlayer = findViewById(R.id.chip_player)
+        offer = findViewById(R.id.movie_offer)
+        offer.setOnClickListener { openPlayer(expected = suggested?.url) }
 
         setupWeb()
         setupToolbar()
@@ -252,7 +258,7 @@ class MainActivity : Activity(), RemoteControl.Target {
                 web.stopLoading()
                 clearBackStack = true
                 restoredTab = null
-                media.clear()
+                clearMovies()
             }
         }
         web.onResume()
@@ -304,6 +310,7 @@ class MainActivity : Activity(), RemoteControl.Target {
 
     private fun resumeBrowser() {
         if (webAlive) {
+            handingOff = false
             val next = currentProtectionState()
             if (protectionState != null && protectionState != next) {
                 adBlock=store.adBlock; AdBlock.clearCaches(); installStartScript(); refreshChips()
@@ -321,6 +328,8 @@ class MainActivity : Activity(), RemoteControl.Target {
 
     override fun onPause() {
         resumed = false
+        radar.suspendSampling()
+        dismissOffer()
         readyForInput = false
         profiles.cancel()
         optionsDialog?.dismiss()
@@ -405,6 +414,7 @@ class MainActivity : Activity(), RemoteControl.Target {
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (::cursor.isInitialized && event.actionMasked == MotionEvent.ACTION_DOWN) {
+            if (!onHome && !toolbarOpen) radar.interacted(SystemClock.uptimeMillis())
             setPointerMode(true)
             cursor.hideNow()
         }
@@ -594,7 +604,9 @@ class MainActivity : Activity(), RemoteControl.Target {
         chipStar.isEnabled = page
         chipStar.setText(if (page && store.hasTile(url!!)) R.string.unstar else R.string.star)
         chipFocus.setText(if (store.focusMode) R.string.focus_on else R.string.focus_off)
-        chipPlayer.isEnabled = media.snapshot().isNotEmpty()
+        // A new player may have started since the last poll. Let the user request a fresh read.
+        chipPlayer.isEnabled = page
+        chipPlayer.setText(if (pendingMovie != null) R.string.movie_play else R.string.native_player)
     }
 
     private fun saveCurrentTab() {
@@ -632,6 +644,13 @@ class MainActivity : Activity(), RemoteControl.Target {
         val actions = mutableListOf<Pair<String, () -> Unit>>()
         fun item(label: String, run: () -> Unit) { actions.add(label to run) }
         item(getString(R.string.reload)) { web.reload(); hideToolbar() }
+        if (site != null) {
+            item(getString(R.string.movie_all)) { openPlayer(all = true) }
+            item(getString(if (store.autoMovie) R.string.movie_auto_disable else R.string.movie_auto_enable)) {
+                store.autoMovie = !store.autoMovie
+                say(getString(if (store.autoMovie) R.string.movie_auto_on else R.string.movie_auto_off))
+            }
+        }
         if (web.canGoForward()) item(getString(R.string.forward)) { web.goForward(); hideToolbar() }
         item(getString(R.string.zoom_in)) { web.zoomIn() }
         item(getString(R.string.zoom_out)) { web.zoomOut() }
@@ -677,12 +696,83 @@ class MainActivity : Activity(), RemoteControl.Target {
             }.setNegativeButton(android.R.string.cancel, null).show()
     }
 
-    private fun openPlayer() {
-        val streams = media.snapshot()
-        if (streams.isEmpty()) { say(getString(R.string.no_stream)); return }
+    private fun clearMovies() {
+        radar.reset()
+        dismissOffer()
+        pendingMovie = null
+        playback.dismiss()
+        media.clear()
+    }
+
+    private fun dismissOffer() {
+        suggested = null
+        offer.removeCallbacks(hideOffer)
+        offer.animate().cancel()
+        offer.visibility = View.GONE
+    }
+
+    private fun watchMovie(report: MovieReport) {
+        val stream = report.preferred
+        val video = report.primary
+        if (suggested != null && (suggested?.url != stream?.url || video?.playing != true)) dismissOffer()
+        if (toolbarOpen || !readyForInput || !hasWindowFocus() || pageFailed || handingOff ||
+            drmRequest != null || (stream != null && !playback.canOffer(web.url, stream))) return
+        val decision = radar.sample(video, stream, SystemClock.uptimeMillis(), store.autoMovie,
+            stream != null && media.observedVideo(stream.url))
+        if (stream == null || video == null) return
+        when (decision) {
+            MovieRadar.Action.NONE -> return
+            MovieRadar.Action.START -> playMovie(report, automatic = true)
+            MovieRadar.Action.OFFER -> {
+                val minutes = video.duration.toInt() / 60
+                val length = if (minutes < 60) getString(R.string.movie_minutes, minutes)
+                    else getString(R.string.movie_hours, minutes / 60, minutes % 60)
+                suggested = stream
+                offer.text = getString(R.string.movie_offer, length)
+                offer.alpha = 0f
+                offer.visibility = View.VISIBLE
+                offer.animate().alpha(1f).setDuration(160).start()
+                offer.postDelayed(hideOffer, 7500)
+                if (BuildConfig.DEBUG) android.util.Log.d("MomijiPlayer", "Movie offered")
+            }
+        }
+    }
+
+    private fun openPlayer(all: Boolean = false, expected: String? = pendingMovie) {
+        if (!webAlive || !readyForInput || onHome || handingOff) return
         val epoch = pageEpoch
-        playback.choose(streams, titleOf(web.url ?: streams.first().url),
-            { webAlive && readyForInput && resumed && epoch == pageEpoch }, ::hideToolbar)
+        val fromToolbar = toolbarOpen
+        web.evaluateJavascript("window.__momijiPage && window.__momijiPage.state(true)") { raw ->
+            if (!webAlive || !readyForInput || epoch != pageEpoch || fromToolbar && !toolbarOpen || handingOff)
+                return@evaluateJavascript
+            val report = MovieReport.read(runCatching { JSONObject(raw) }.getOrNull(), media)
+            when {
+                !all && expected != null && report.preferred?.url != expected -> {
+                    pendingMovie = null
+                    refreshChips()
+                    say(getString(R.string.movie_changed))
+                }
+                report.streams.isEmpty() -> {
+                    hideToolbar()
+                    say(getString(if (report.primary != null) R.string.movie_web else R.string.no_stream))
+                }
+                else -> playMovie(report, all = all)
+            }
+        }
+    }
+
+    private fun playMovie(report: MovieReport, automatic: Boolean = false, all: Boolean = false) {
+        val epoch = pageEpoch
+        val preferred = report.preferred.takeUnless { all }
+        playback.choose(report.streams, titleOf(web.url ?: return), preferred, automatic,
+            { webAlive && readyForInput && resumed && !handingOff && epoch == pageEpoch &&
+                (!automatic || (!toolbarOpen && hasWindowFocus() && store.autoMovie && drmRequest == null)) }
+        ) { stream ->
+            handingOff = true
+            radar.handled(stream)
+            dismissOffer()
+            hideToolbar()
+        }
     }
 
     private fun connectRemote() {
@@ -712,6 +802,7 @@ class MainActivity : Activity(), RemoteControl.Target {
                     pointer.motionEvent(MotionEvent.ACTION_HOVER_MOVE, cursor.cx, cursor.cy)
                 }
                 "click" -> {
+                    if (!toolbarOpen && !onHome) radar.interacted(SystemClock.uptimeMillis())
                     setPointerMode(true)
                     if (!toolbarOpen) web.requestFocusFromTouch()
                     val down = SystemClock.uptimeMillis()
@@ -792,6 +883,8 @@ class MainActivity : Activity(), RemoteControl.Target {
 
     private fun showToolbar(typing: Boolean) {
         resetHeld()
+        pendingMovie = if (!typing) suggested?.url else null
+        dismissOffer()
         // The native toolbar owns keyboard selection until it closes.
         if (webAlive) web.evaluateJavascript(
             "window.__momijiPage&&window.__momijiPage.configure({focus:${store.focusMode},pointer:true,toolbar:true});" +
@@ -808,13 +901,14 @@ class MainActivity : Activity(), RemoteControl.Target {
             toolbar.animate().alpha(1f).translationY(0f).setDuration(180).start()
         }
         cursor.hideNow()
-        address.requestFocus()
+        if (pendingMovie != null && chipPlayer.isEnabled) chipPlayer.requestFocus() else address.requestFocus()
         address.setSelection(address.text.length)
         if (typing) address.postDelayed({ imm.showSoftInput(address, InputMethodManager.SHOW_IMPLICIT) }, 120)
     }
 
     private fun hideToolbar() {
         if (!toolbarOpen) return
+        pendingMovie = null
         toolbarOpen = false
         imm.hideSoftInputFromWindow(address.windowToken, 0)
         toolbar.animate().cancel()
@@ -1065,6 +1159,8 @@ class MainActivity : Activity(), RemoteControl.Target {
             e.device?.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
         if (!up && navigation) setPointerMode(!keyboard && (customView != null || (!onHome && !store.focusMode)))
         if (onHome && customView == null) return super.dispatchKeyEvent(e)
+        if (up && !e.isCanceled && (isOk(code) || code == KeyEvent.KEYCODE_MEDIA_PLAY ||
+                code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)) radar.interacted(SystemClock.uptimeMillis())
         val mediaAction = when (code) {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> "play_pause"
             KeyEvent.KEYCODE_MEDIA_PLAY -> "play"
@@ -1184,7 +1280,7 @@ class MainActivity : Activity(), RemoteControl.Target {
             CookieManager.getInstance().setAcceptThirdPartyCookies(web,!(adBlock && protection.blockThirdPartyCookies && !protection.siteAllowed(Uri.parse(url).host.orEmpty())))
             pageEpoch++
             mediaPollDelay = 2000L
-            media.clear()
+            clearMovies()
             resetHeld()
             web.keepScreenOn = false
             pageFailed = false
@@ -1211,7 +1307,7 @@ class MainActivity : Activity(), RemoteControl.Target {
             // A new SPA entry or a back/forward traversal can switch episodes without loading a document.
             if (!isReload && historyIndex >= 0 && index >= 0 && index != historyIndex &&
                 documentUrl.substringBefore('#') != url.substringBefore('#')) {
-                media.clear()
+                clearMovies()
                 pageEpoch++
             }
             historyIndex = index
@@ -1265,7 +1361,8 @@ class MainActivity : Activity(), RemoteControl.Target {
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             assetsLoader.shouldInterceptRequest(request.url)?.let { return it }
             protect(request)?.let { return it }
-            media.capture(request.url.toString(), request.requestHeaders)
+            if (request.method == "GET" && !request.isForMainFrame)
+                media.capture(request.url.toString(), request.requestHeaders)
             return null
         }
 

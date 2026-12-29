@@ -318,6 +318,7 @@ async function main() {
         await playback.close();
     });
 
+    await require('./video.js')(browser, test);
     await browser.close();
     server.close();
     console.log(`WEB_SHIELD_PASSED=${results.length}`);

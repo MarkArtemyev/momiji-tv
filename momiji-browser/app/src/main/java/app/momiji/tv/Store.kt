@@ -40,7 +40,7 @@ class Store(context: Context) {
     fun resetSite() {
         val host = site ?: return
         val edit = prefs.edit()
-        for (name in listOf("desktop", "focus_mode", "lite_mode")) edit.remove("site.$host.$name")
+        for (name in listOf("desktop", "focus_mode", "lite_mode", "auto_movie")) edit.remove("site.$host.$name")
         edit.apply()
     }
 
@@ -63,6 +63,11 @@ class Store(context: Context) {
     var liteMode: Boolean
         get() = option("lite_mode")
         set(value) = setOption("lite_mode", value)
+
+    // Opt in one site at a time. Never enable automatic handoff for an unknown site.
+    var autoMovie: Boolean
+        get() = site != null && option("auto_movie")
+        set(value) { if (site != null) setOption("auto_movie", value) }
 
     var effects: Boolean
         get() = prefs.getBoolean("effects", true)

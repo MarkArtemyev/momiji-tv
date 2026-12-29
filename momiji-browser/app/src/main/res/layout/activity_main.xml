@@ -212,6 +212,30 @@
     </LinearLayout>
 
     <TextView
+        android:id="@+id/movie_offer"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="24dp"
+        android:layout_marginEnd="34dp"
+        android:accessibilityLiveRegion="polite"
+        android:background="@drawable/pill"
+        android:clickable="true"
+        android:drawableStart="@drawable/ic_play"
+        android:drawablePadding="10dp"
+        android:drawableTint="@color/ice"
+        android:elevation="8dp"
+        android:focusable="false"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="center_vertical"
+        android:minHeight="48dp"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:textColor="@color/snow"
+        android:textSize="15sp"
+        android:visibility="gone" />
+
+    <TextView
         android:id="@+id/hint"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"

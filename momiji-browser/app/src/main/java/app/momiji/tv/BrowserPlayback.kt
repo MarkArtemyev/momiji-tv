@@ -35,6 +35,9 @@ class BrowserPlayback(private val activity: Activity, private val web: WebView) 
 
     fun dismiss() { dialog?.dismiss(); dialog = null }
 
+    fun canOffer(page: String?, stream: MediaCatalog.Stream) =
+        dialog?.isShowing != true && (continuePage != page || content == null || content == stream.contentId)
+
     fun hint(page: String): Boolean {
         if (continuePage != page || !pendingHint) return false
         pendingHint = false
@@ -53,8 +56,12 @@ class BrowserPlayback(private val activity: Activity, private val web: WebView) 
     }
 
     @Suppress("DEPRECATION")
-    fun choose(streams: List<MediaCatalog.Stream>, title: String, valid: () -> Boolean, beforePlay: () -> Unit) {
+    fun choose(
+        streams: List<MediaCatalog.Stream>, title: String, preferred: MediaCatalog.Stream?,
+        automatic: Boolean, valid: () -> Boolean, beforePlay: (MediaCatalog.Stream) -> Unit
+    ) {
         val page = web.url ?: return
+        if (automatic && (preferred == null || !canOffer(page, preferred))) return
         val fromHome = page == continuePage
         val wanted = content.takeIf { fromHome }
         val ordered = if (wanted == null) streams else streams.sortedByDescending { it.contentId == wanted }
@@ -65,21 +72,21 @@ class BrowserPlayback(private val activity: Activity, private val web: WebView) 
             web.evaluateJavascript(script) { raw ->
                 if (!valid() || page != web.url) return@evaluateJavascript
                 val report = runCatching { JSONObject(raw) }.getOrNull()
+                val current = MovieReport.video(report)
+                if (current?.protectedContent == true || (!selected && (current?.matches(stream.url) != true ||
+                        automatic && (!current.playing || !current.userSelected)))) {
+                    if (!automatic) android.widget.Toast.makeText(activity, R.string.movie_changed,
+                        android.widget.Toast.LENGTH_SHORT).show()
+                    return@evaluateJavascript
+                }
                 val rows = report?.optJSONArray("positions")
                 val active = report?.optJSONObject("playback")
                 val positions = (0 until minOf(rows?.length() ?: 0, 12)).mapNotNull { rows?.optJSONObject(it) }
                 val point = PlaybackHandoff.point(stream.url, active, positions) { it.optString("source") }
-                if (!selected && point == null && !active?.optString("source").isNullOrBlank()) {
-                    // The site replaced its video without a navigation. Never auto-start
-                    // the only cached stream when the current video points elsewhere.
-                    dialog = AlertDialog.Builder(activity).setTitle(R.string.playback_changed)
-                        .setMessage(stream.label)
-                        .setPositiveButton(R.string.native_player) { _, _ -> play(stream, true) }
-                        .setNegativeButton(android.R.string.cancel, null).show()
-                    return@evaluateJavascript
-                }
                 val target = Intent(activity, PlayerActivity::class.java)
-                    .putExtra("url", stream.url).putExtra("referer", stream.referer ?: page)
+                    .putExtra("url", stream.url)
+                    .putExtra("referer", stream.referer ?: page.takeUnless { automatic })
+                    .putExtra("media_mime", stream.mimeType)
                     .putExtra("page", page).putExtra("title", title)
                     .putExtra("from_home", fromHome && (wanted == null || wanted == stream.contentId))
                     .putExtra("web_source", point?.optString("source"))
@@ -87,14 +94,18 @@ class BrowserPlayback(private val activity: Activity, private val web: WebView) 
                     .putExtra("web_position", ((point?.optDouble("position", -1.0) ?: -1.0) * 1000).toLong())
                     .putExtra("web_duration", ((point?.optDouble("duration", -1.0) ?: -1.0) * 1000).toLong())
                     .putExtra("ua", web.settings.userAgentString)
-                beforePlay()
+                beforePlay(stream)
                 playingPage = page
                 playingContent = stream.contentId
                 continuePage = null
                 activity.startActivityForResult(target, REQUEST)
             }
         }
-        if (ordered.size == 1 && !missing) return play(ordered.first(), selected = wanted != null)
+        if (preferred != null && (wanted == null || wanted == preferred.contentId)) {
+            return play(preferred, selected = false)
+        }
+        // For a blob, an ambiguous player or a changed episode even a single network
+        // candidate needs confirmation. It might be the next episode preloading.
         val labels = ordered.map {
             if (wanted != null && it.contentId == wanted) "Продолжить · " + it.label else it.label
         }

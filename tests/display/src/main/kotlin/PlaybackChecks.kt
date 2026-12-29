@@ -64,6 +64,100 @@ fun playbackChecks(test: (String, () -> Unit) -> Unit) {
             "https://bad host/master.m3u8", "https://cdn.example/" + "x".repeat(8193)).forEach { catalog.capture(it) }
         check(catalog.snapshot().isEmpty())
     }
+    test("extensionless_manifests_use_canonical_mime_and_survive_untyped_reports") {
+        val catalog = MediaCatalog()
+        val hls = "https://cdn.example/start?episode=2&sig=secret"
+        val dash = "https://cdn.example/manifest"
+        catalog.capture(hls)
+        catalog.capture(dash, mimeType = "application/dash+xml-invalid")
+        check(catalog.snapshot().isEmpty())
+        catalog.capture(hls, direct = true, mimeType = " Application/Vnd.Apple.MpegURL ; charset=UTF-8")
+        catalog.capture(hls, direct = true)
+        catalog.capture(dash, mimeType = "application/dash+xml")
+        catalog.capture("https://cdn.example/video.M3U8")
+        catalog.capture("https://cdn.example/video.mpd")
+        val types = catalog.snapshot().associate { it.url to it.mimeType }
+        check(types[hls] == "application/x-mpegURL" && types[dash] == "application/dash+xml")
+        check(types["https://cdn.example/video.M3U8"] == types[hls])
+        check(types["https://cdn.example/video.mpd"] == types[dash])
+        check(catalog.snapshot().none { "secret" in it.label })
+    }
+    test("video_observation_requires_exact_network_destination_and_expires_with_page") {
+        val catalog = MediaCatalog()
+        val url = "https://cdn.example/watch?token=fresh"
+        val video = mapOf("sec-FETCH-dest" to "Video")
+        catalog.capture(url, video, direct = true)
+        catalog.capture(url, mapOf("Sec-Fetch-Dest" to "empty"))
+        check(!catalog.observedVideo(url))
+        catalog.capture(url, video)
+        catalog.capture(url, direct = true)
+        check(catalog.observedVideo(url))
+        check(!catalog.observedVideo(url.replace("fresh", "other")))
+        catalog.clear()
+        check(!catalog.observedVideo(url))
+        catalog.capture(url, video)
+        check(catalog.snapshot().single().url == url)
+        repeat(128) { catalog.capture("https://cdn.example/$it", video) }
+        check(!catalog.observedVideo(url))
+    }
+    test("preferred_direct_source_wins_without_rolling_back_signed_request") {
+        val catalog = MediaCatalog()
+        val old = "https://cdn.example/play?episode=1&sig=old"
+        val current = old.replace("old", "new")
+        val other = "https://cdn.example/episode2/master.m3u8"
+        catalog.capture(old, mimeType = "application/x-mpegURL")
+        catalog.capture(current, mapOf("Referer" to "https://watch.example", "Sec-Fetch-Dest" to "video"))
+        catalog.capture(old, mapOf("Sec-Fetch-Dest" to "video"))
+        catalog.capture(other)
+        check(catalog.snapshot(old).first().url == current)
+        catalog.capture(old, direct = true)
+        check(catalog.snapshot(old).first().url == old)
+        check(catalog.snapshot(current).first().url == current)
+        check(catalog.snapshot().map { it.url } == listOf(other, current))
+        check(catalog.snapshot(old).first().mimeType == "application/x-mpegURL")
+        check(catalog.snapshot(current).first().referer == "https://watch.example")
+        catalog.clear()
+        catalog.capture(old, mapOf("Sec-Fetch-Dest" to "video"))
+        catalog.capture(current, direct = true, mimeType = "application/dash+xml")
+        catalog.capture(current, direct = true)
+        check(catalog.snapshot(current).single().mimeType == "application/dash+xml")
+        check(!catalog.observedVideo(current))
+    }
+    test("quality_flood_preserves_master_other_episodes_and_explicit_rendition") {
+        val catalog = MediaCatalog()
+        val base = "https://cdn.example/show"
+        val master = "$base/master.m3u8?episode=3"
+        val previous = "$base/master.m3u8?episode=2"
+        catalog.capture(previous)
+        catalog.capture(master)
+        repeat(50) { catalog.capture("$base/index-f$it-v1-a1.m3u8?episode=3") }
+        val choice = "$base/720p/index.m3u8?episode=3"
+        catalog.capture(choice)
+        catalog.capture("$master&quality=1080p")
+        check(catalog.snapshot().take(2).map { it.url } == listOf(master, previous))
+        check(catalog.snapshot().size <= 4)
+        check(catalog.snapshot(choice).first().url == choice)
+        check(catalog.snapshot(choice).any { it.url == master })
+    }
+    test("noise_and_credentials_are_rejected_even_for_direct_video_sources") {
+        val catalog = MediaCatalog()
+        val noise = listOf("https://user:pass@cdn.example/video.mp4", "https://ads.example/video.mp4") +
+            listOf("ads/master.m3u8", "pre-roll/movie.mp4", "video-teaser.mp4", "preview/clip.webm",
+                "movie.mp4?type=trailer", "muted.mp4", "thumbnails/small.mp4", "sprite.mp4",
+                "init.mp4", "seg001.mp4", "chunk-01.mp4", "segment.12.ts", "part.m4s", "audio/en.m3u8",
+                "index-f2-a1.m3u8", "sound.m4a", "poster.jpg", "captions.vtt").map { "https://cdn.example/$it" }
+        for (url in noise) {
+            catalog.capture(url, direct = true)
+            catalog.capture(url, mapOf("Sec-Fetch-Dest" to "video"))
+            check(!catalog.observedVideo(url))
+        }
+        catalog.capture("https://cdn.example/stream", direct = true, mimeType = "audio/mp4")
+        check(catalog.snapshot().isEmpty())
+        val movies = listOf("https://cdn.example/adventure/leads.MKV?token=preview",
+            "https://cdn.example/initial/Movie.mov", "https://cdn.example/playlist-f1-v1-a1.m3u8")
+        movies.forEach { catalog.capture(it) }
+        check(catalog.snapshot().map { it.url }.toSet() == movies.toSet())
+    }
     test("native_credentials_are_limited_to_the_exact_https_origin") {
         val origin = MediaOrigin.https("https://Video.example/watch")
         check(origin != null)

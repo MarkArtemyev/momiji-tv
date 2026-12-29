@@ -10,7 +10,7 @@ kotlin {
         kotlin.srcDirs("../../momiji-home/app/src/main/java", "../../momiji-browser/app/src/main/java", "src/main/kotlin")
         kotlin.include("app/momiji/home/display/ScreenPlan.kt", "app/momiji/tv/FrameRatePlan.kt",
             "app/momiji/tv/MediaCatalog.kt", "app/momiji/tv/MediaOrigin.kt", "app/momiji/tv/PlaybackHandoff.kt",
-            "app/momiji/tv/PlaybackScopePolicy.kt", "app/momiji/tv/BrowserTabs.kt",
+            "app/momiji/tv/PlaybackScopePolicy.kt", "app/momiji/tv/BrowserTabs.kt", "app/momiji/tv/MovieRadar.kt",
             "app/momiji/tv/agent/AgentCommand.kt", "*.kt")
     }
 }

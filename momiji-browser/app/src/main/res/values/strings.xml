@@ -50,6 +50,17 @@
     <string name="lite_on">Без картинок: вкл.</string>
     <string name="lite_off">Без картинок: выкл.</string>
     <string name="native_player">Видеоплеер</string>
+    <string name="movie_play">Смотреть в Momiji</string>
+    <string name="movie_offer">Смотреть в Momiji  ·  %1$s  ·  Меню → ОК</string>
+    <string name="movie_minutes">%1$d мин</string>
+    <string name="movie_hours">%1$d ч %2$02d мин</string>
+    <string name="movie_auto_on">Автозапуск фильмов в Momiji на этом сайте включён</string>
+    <string name="movie_auto_off">Автозапуск фильмов в Momiji на этом сайте выключен</string>
+    <string name="movie_auto_enable">Автоматически открывать фильмы в Momiji на этом сайте</string>
+    <string name="movie_auto_disable">Отключить автозапуск фильмов в Momiji на этом сайте</string>
+    <string name="movie_all">Все найденные потоки</string>
+    <string name="movie_web">Продолжай смотреть на сайте. Пауза и перемотка доступны с пульта.</string>
+    <string name="movie_changed">Видео изменилось. Снова выбери плеер в меню.</string>
     <string name="choose_stream">Открыть видео в плеере</string>
     <string name="no_stream">Прямой видеопоток пока не найден. Запусти видео на сайте.</string>
     <string name="player_error_title">Поток не открылся</string>

@@ -124,6 +124,48 @@ def capture_tv_screens(adb):
     start_and_capture(HOME, "HomeActivity", "home.png", 5)
 
 
+def check_movie(adb, page):
+    """Follow the same Menu → OK path a viewer takes. Both files are local, silent VP8."""
+    adb("shell", "am", "start", "-S", "-W", "-n", f"{BROWSER}/.MainActivity",
+        "-a", "android.intent.action.VIEW", "-d", page)
+    pid = adb("shell", "pidof", "-s", BROWSER)
+
+    def wait_for(message):
+        deadline = monotonic() + 45
+        while monotonic() < deadline:
+            events = adb("logcat", "-d", "--pid=" + pid, "-v", "raw", "-s", "MomijiPlayer:D")
+            if message in events.splitlines():
+                return
+            sleep(.4)
+        directory = ROOT / "build/tv-screens"
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "movie-failure.png").write_bytes(adb("exec-out", "screencap", "-p", binary=True))
+        raise RuntimeError("Missing movie playback event: " + message)
+
+    wait_for("Movie offered")
+    print("Browser offered the main video on a page with a looping clip.")
+    sleep(.4)
+    (ROOT / "build/tv-screens/movie-offer.png").write_bytes(adb("exec-out", "screencap", "-p", binary=True))
+    adb("shell", "input", "keyevent", "KEYCODE_MENU")
+    sleep(.8)
+    (ROOT / "build/tv-screens/movie-menu.png").write_bytes(adb("exec-out", "screencap", "-p", binary=True))
+    adb("shell", "input", "keyevent", "KEYCODE_DPAD_CENTER")
+    wait_for("First frame rendered")
+    sleep(2)
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    deadline = monotonic() + 12
+    while monotonic() < deadline:
+        try:
+            report = json.loads(adb("exec-out", "run-as", BROWSER, "cat", "files/native-playback-check.json"))
+            if report["firstFrameMs"] < 0 or abs(report["duration"] - 360000) > 1000 or report["position"] <= 0:
+                raise RuntimeError("Native playback did not advance in the six-minute feature.")
+            print("Verified native first frame and progress for the 360-second feature, not the 12-second clip.")
+            return
+        except (subprocess.CalledProcessError, json.JSONDecodeError):
+            sleep(.3)
+    raise RuntimeError("No native playback report after leaving the TV player.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", required=True, help="An emulator serial from adb devices")
@@ -173,9 +215,40 @@ def main():
 
     received = Event()
     path = "/momiji-smoke-" + uuid4().hex
+    movie = path + "/watch"
+    files = {path + "/play": "feature.webm", path + "/clip.webm": "clip.webm"}
 
     class Fixture(BaseHTTPRequestHandler):
         def do_GET(self):
+            if self.path in files:
+                data = (ROOT / "tests/fixtures" / files[self.path]).read_bytes()
+                match = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
+                start = int(match[1]) if match else 0
+                end = min(int(match[2]), len(data) - 1) if match and match[2] else len(data) - 1
+                if start > end:
+                    self.send_error(416)
+                    return
+                self.send_response(206 if match else 200)
+                self.send_header("Content-Type", "video/webm")
+                self.send_header("Accept-Ranges", "bytes")
+                if match:
+                    self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
+                self.send_header("Content-Length", str(end - start + 1))
+                self.end_headers()
+                self.wfile.write(data[start:end + 1])
+                return
+            if self.path == movie:
+                body = b"""<!doctype html><meta name="viewport" content="width=device-width">
+                    <title>Movie selection</title><style>body{margin:0;background:#061124}
+                    video{display:block;width:80vw;height:80vh}video:first-of-type{width:14vw;height:14vh}</style>
+                    <video src="clip.webm" muted autoplay loop playsinline></video>
+                    <video src="play" autoplay muted playsinline controls></video>"""
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if self.path != path:
                 self.send_error(404)
                 return
@@ -219,6 +292,8 @@ def main():
                     sleep(.4)
                 else:
                     raise RuntimeError("Page did not reach the active Home profile's history and tabs.")
+                if args.tv_screens:
+                    check_movie(adb, f"http://127.0.0.1:{port}{movie}")
             finally:
                 adb("reverse", "--remove", endpoint)
         finally:

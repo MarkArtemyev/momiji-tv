@@ -213,7 +213,10 @@ class PlayerActivity : Activity(), RemoteControl.Target {
                 p.addAnalyticsListener(stats)
                 p.addAnalyticsListener(object : AnalyticsListener {
                     override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
-                        if (firstFrameMs < 0) firstFrameMs = (SystemClock.elapsedRealtime() - preparedAt).coerceAtLeast(0L)
+                        if (firstFrameMs < 0) {
+                            firstFrameMs = (SystemClock.elapsedRealtime() - preparedAt).coerceAtLeast(0L)
+                            if (BuildConfig.DEBUG) android.util.Log.d("MomijiPlayer", "First frame rendered")
+                        }
                     }
                     override fun onBandwidthEstimate(eventTime: AnalyticsListener.EventTime, totalLoadTimeMs: Int, totalBytesLoaded: Long, bitrateEstimate: Long) {
                         bandwidthEstimate = bitrateEstimate.coerceAtLeast(0L)
@@ -260,6 +263,7 @@ class PlayerActivity : Activity(), RemoteControl.Target {
                     }
                 })
                 p.setMediaItem(MediaItem.Builder().setUri(stream)
+                    .setMimeType(intent.getStringExtra("media_mime"))
                     .setMediaMetadata(MediaMetadata.Builder().setTitle(intent.getStringExtra("title")?.take(200)).build())
                     .build())
                 mediaSession = MediaSession.Builder(this, p)
