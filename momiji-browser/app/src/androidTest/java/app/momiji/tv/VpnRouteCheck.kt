@@ -9,8 +9,14 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.ViewGroup
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import java.io.File
 import java.net.URL
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Runs only in the separate test APK on the disposable CI Android TV emulator. */
 class VpnRouteCheck : Instrumentation() {
@@ -55,6 +61,33 @@ class VpnRouteCheck : Instrumentation() {
         } finally { image.recycle() }
     }
 
+    /** Exercise the same Chromium proxy override as MainActivity while the VPN is up. */
+    private fun checkWebView(screen: Activity, direct: URL) {
+        val done = CountDownLatch(1)
+        val loaded = AtomicBoolean(false)
+        lateinit var web: WebView
+        runOnMainSync {
+            web = WebView(screen)
+            screen.addContentView(web, ViewGroup.LayoutParams(1, 1))
+            web.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String) {
+                    if (url == direct.toString()) {
+                        loaded.set(view.title == "MOMIJI_WEB_DIRECT")
+                        done.countDown()
+                    }
+                }
+            }
+            WebNetworkBinding(web).apply { ready ->
+                if (ready) web.loadUrl(direct.toString()) else done.countDown()
+            }
+        }
+        try {
+            check(done.await(20, TimeUnit.SECONDS) && loaded.get())
+        } finally {
+            runOnMainSync { (web.parent as? ViewGroup)?.removeView(web); web.destroy() }
+        }
+    }
+
     override fun onStart() {
         val result = Bundle()
         try {
@@ -75,6 +108,10 @@ class VpnRouteCheck : Instrumentation() {
                 stage = "import"
                 input.inputStream().use { WireProfile.save(ctx, it) }
                 check(input.delete())
+                val rejected = runCatching {
+                    WireProfile.save(ctx, "[Interface]\nPrivateKey = invalid-test-field".byteInputStream())
+                }.exceptionOrNull()
+                check(rejected is WireProfile.InvalidProfile && rejected.message?.contains("invalid-test-field") == false)
                 check(WireProfile.load(ctx, false).`interface`.includedApplications == setOf(ctx.packageName))
                 stage = "routes"
                 prefs.setConfig(original.copy(mode = "TCP", scope = "YOUTUBE"))
@@ -102,10 +139,14 @@ class VpnRouteCheck : Instrumentation() {
                 stage = "direct"
                 prefs.setConfig(prefs.config().copy(scope = "EXCEPT_RU"))
                 check(request(direct, "MOMIJI_DIRECT_OK"))
+                stage = "webview"
+                checkWebView(screen, URL(direct, "/web"))
                 check(WireSession.state == WireSession.State.UP)
                 stage = "status"
                 SystemClock.sleep(1800)
                 shot("vpn.png")
+                sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                shot("split.png")
                 stage = "disconnect"
                 runOnMainSync { WireSession.stop() }
                 until(15) { WireSession.state == WireSession.State.OFF }

@@ -7,6 +7,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="app.momiji.permission.HOME_HISTORY" />
 
@@ -40,7 +41,11 @@
         android:theme="@style/Theme.Momiji"
         android:usesCleartextTraffic="true">
         <service android:name="com.wireguard.android.backend.GoBackend$VpnService" tools:node="remove" />
+        <!-- Android grants systemExempted to the prepared VPN. Lint checks only the exact-alarm
+             alternative. Momiji never schedules alarms and starts only after VPN consent.
+             https://developer.android.com/develop/background-work/services/fgs/service-types#system-exempted -->
         <service android:name=".MomijiVpnService" android:exported="false"
+            tools:ignore="ForegroundServicePermission"
             android:permission="android.permission.BIND_VPN_SERVICE"
             android:foregroundServiceType="systemExempted">
             <intent-filter>

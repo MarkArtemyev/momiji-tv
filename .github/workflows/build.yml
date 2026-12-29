@@ -120,5 +120,6 @@ jobs:
           path: |
             build/vpn-screens/routes.png
             build/vpn-screens/vpn.png
+            build/vpn-screens/split.png
           if-no-files-found: ignore
           retention-days: 3

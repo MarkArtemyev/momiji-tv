@@ -22,7 +22,7 @@ TEST = APP + ".test"
 PROFILE = "files/wire-test.conf"
 FAILURE = re.compile(
     rb"(?:INSTRUMENTATION_RESULT: result=)?(MOMIJI_WIRE_FAILED "
-    rb"stage=(?:start|import|routes|remote|consent|connect|handshake|tunnel|direct|status|disconnect|cleanup) "
+    rb"stage=(?:start|import|routes|remote|consent|connect|handshake|tunnel|direct|webview|status|disconnect|cleanup) "
     rb"state=(?:OFF|STARTING|UP|STOPPING|FAILED) error=[A-Za-z][A-Za-z0-9_]{0,79})"
 )
 
@@ -47,7 +47,7 @@ def stop_peer(peer):
 def capture_screens(adb):
     directory = ROOT / "build/vpn-screens"
     directory.mkdir(parents=True, exist_ok=True)
-    for name in ("routes.png", "vpn.png"):
+    for name in ("routes.png", "vpn.png", "split.png"):
         png = adb("exec-out", "run-as", APP, "cat", "files/" + name, timeout=10)
         if not png.startswith(b"\x89PNG\r\n\x1a\n") or not png.endswith(b"IEND\xae\x42\x60\x82"):
             raise ValueError
@@ -75,6 +75,7 @@ def main():
         ).stdout
 
     received = Event()
+    webview = Event()
 
     class Direct(BaseHTTPRequestHandler):
         timeout = 5
@@ -83,16 +84,18 @@ def main():
             pass
 
         def do_GET(self):
-            if self.path != "/direct":
+            if self.path not in ("/direct", "/web"):
                 self.send_error(404)
                 return
-            body = b"MOMIJI_DIRECT_OK"
+            web = self.path == "/web"
+            body = b"<title>MOMIJI_WEB_DIRECT</title><p>Direct</p>" if web else b"MOMIJI_DIRECT_OK"
             self.send_response(200)
+            self.send_header("Content-Type", "text/html" if web else "text/plain")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
-            received.set()
+            (webview if web else received).set()
 
     stage = "fresh emulator check"
     try:
@@ -156,7 +159,7 @@ def main():
                 raise RuntimeError
 
             stage = "tunnel and direct request verification"
-            if peer_message(peer) != {"event": "success"} or not received.is_set():
+            if peer_message(peer) != {"event": "success"} or not received.is_set() or not webview.is_set():
                 raise RuntimeError
             stage = "TV screenshots"
             capture_screens(adb)

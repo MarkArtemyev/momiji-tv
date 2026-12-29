@@ -146,18 +146,29 @@ class RouteSettingsActivity : Activity() {
                         }
                     }.show()
             }
-            action("Назад") { showProfile(false) }
             summary.addView(label(if (saved) vpnStatus() else "Нужен сервер WireGuard",19,if (WireSession.handshake>0) mint else amber,true))
             if (saved) {
-                notes("Профиль зашифрован на телевизоре. Для замены файла или изменения списка приложений отключи VPN.")
-                if (vpn && WireSession.state == WireSession.State.UP)
+                if (vpn && WireSession.state == WireSession.State.UP) {
+                    notes(when (cfg.scope) {
+                        "YOUTUBE" -> "В туннеле только YouTube, его видеопотоки и обложки. Остальные сайты открываются напрямую."
+                        "EXCEPT_RU" -> "Российские домены, известные сервисы и локальная сеть открываются напрямую. Остальные сайты идут через VPN."
+                        else -> "Все сайты идут через VPN, кроме списка «Всегда напрямую»."
+                    })
                     action("Проверить YouTube") { checkYoutube() }
+                }
+                notes(if (canChange) "Профиль зашифрован на телевизоре." else
+                    "Профиль зашифрован на телевизоре. Для замены файла или смены приложений отключи VPN.")
             } else {
                 notes("Импортируй .conf своего сервера или провайдера. Нужен один сервер с DNS и маршрутом 0.0.0.0/0.")
                 notes("Профиль AmneziaWG с дополнительными параметрами не подходит.")
             }
-            notes("Включение VPN может заменить другое VPN-подключение Android. Подтверди системный запрос.")
-            notes("Для отдельного приложения YouTube весь его трафик идёт через VPN. Исключения сайтов работают внутри Momiji.")
+            if (canChange) notes("При подключении Android запросит разрешение и может заменить другой VPN.")
+            notes(when {
+                prefs.youtubeApp -> "Приложение YouTube выбрано целиком. Исключения сайтов действуют только внутри Momiji."
+                canChange -> "Чтобы направить весь трафик отдельного приложения YouTube через VPN, включи его перед подключением."
+                else -> "VPN действует внутри Momiji. Отдельное приложение YouTube использует обычное подключение."
+            })
+            action("Назад") { showProfile(false) }
         } else {
             val quick = cfg.mode=="TCP" && cfg.scope=="YOUTUBE"
             action(if (quick) "Отключить режим YouTube" else "YouTube  ·  без профиля", !pending) {
@@ -177,7 +188,7 @@ class RouteSettingsActivity : Activity() {
             action("Всегда напрямую  ·  ${cfg.directHosts.size}") { editDirect(cfg) }
             action("Проверить адрес") { checkAddress() }
             action("Проверить YouTube") { checkYoutube() }
-            if (cfg.mode!="OFF") action("Выключить обход",!pending) { change(cfg.copy(mode="OFF")) }
+            if (cfg.mode!="OFF" && !quick) action("Выключить обход",!pending) { change(cfg.copy(mode="OFF")) }
             summary.addView(label(if (vpn) vpnStatus() else modeName(cfg),19,if (vpn && WireSession.handshake==0L) amber else cream,true))
             val examples = listOf("YouTube" to "www.youtube.com","Видео YouTube" to "r1.googlevideo.com",
                 "Яндекс" to "yandex.ru","ВКонтакте" to "vk.com", "Википедия" to "ru.wikipedia.org")
