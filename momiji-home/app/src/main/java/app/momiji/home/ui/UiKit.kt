@@ -366,11 +366,11 @@ class HomeTileView(context: Context, private val winter: Boolean = false) : View
             if (winter) {
                 titlePaint.color = if (light) HomePalette.NIGHT else HomePalette.SNOW
                 subPaint.color = if (light) HomePalette.WINTER_PANEL else HomePalette.FROST
-                if (isSelected) {
-                    val cx = width * .5f
-                    canvas.drawRoundRect(cx - dp(10f), height - dp(6f), cx + dp(10f), height - dp(3.5f),
-                        dp(1.25f), dp(1.25f), progressPaint)
-                }
+            }
+            if (isSelected) {
+                val cx = width * .5f
+                canvas.drawRoundRect(cx - dp(10f), height - dp(6f), cx + dp(10f), height - dp(3.5f),
+                    dp(1.25f), dp(1.25f), progressPaint)
             }
             drawAction(canvas)
         }

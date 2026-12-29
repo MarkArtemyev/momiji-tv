@@ -134,6 +134,12 @@ def capture_tv_screens(adb):
     start_and_capture(HOME, "HomeActivity", "home.png", 5)
 
 
+def player_events(adb):
+    # On the fresh test AVD, keep the timestamp so two identical events differ
+    # even if Android reclaimed Browser while the viewer was in Home.
+    return set(adb("logcat", "-d", "-v", "epoch", "-s", "MomijiPlayer:D").splitlines())
+
+
 def check_home_movie(adb, movie_loaded):
     """Verify the viewer's card in Home, navigate to Cinema and reopen its page."""
     adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
@@ -186,6 +192,7 @@ def check_home_movie(adb, movie_loaded):
         sleep(.35)
     capture_library_screen(True)
     # A request to /play or the looping thumbnail cannot satisfy this event.
+    previous_events = player_events(adb)
     movie_loaded.clear()
     adb("shell", "input", "keyevent", "KEYCODE_DPAD_CENTER")
     if not movie_loaded.wait(30):
@@ -195,22 +202,22 @@ def check_home_movie(adb, movie_loaded):
         window = focused_window(adb)
         if f"{BROWSER}/" in window and ".MainActivity" in window:
             print("Verified Home and Cinema cards, remote navigation and the original movie page in Browser.")
-            return
+            return previous_events
         sleep(.4)
     raise RuntimeError("Browser did not regain focus after opening the cinema card.")
 
 
 def check_movie(adb, page, movie_loaded):
     """Follow the same Menu → OK path a viewer takes. Both files are local, silent VP8."""
+    previous = player_events(adb)
     adb("shell", "am", "start", "-S", "-W", "-n", f"{BROWSER}/.MainActivity",
         "-a", "android.intent.action.VIEW", "-d", page)
-    pid = adb("shell", "pidof", "-s", BROWSER)
 
     def wait_for(message):
         deadline = monotonic() + 45
         while monotonic() < deadline:
-            events = adb("logcat", "-d", "--pid=" + pid, "-v", "raw", "-s", "MomijiPlayer:D")
-            if message in events.splitlines():
+            events = player_events(adb).difference(previous)
+            if any(line.rpartition(":")[2].strip() == message for line in events):
                 return
             sleep(.4)
         capture_screen(adb, "movie-failure.png")
@@ -243,7 +250,32 @@ def check_movie(adb, page, movie_loaded):
             sleep(.3)
     else:
         raise RuntimeError("No native playback report after leaving the TV player.")
-    check_home_movie(adb, movie_loaded)
+    previous = check_home_movie(adb, movie_loaded)
+    wait_for("Movie offered")
+    adb("shell", "input", "keyevent", "KEYCODE_MENU")
+    sleep(.8)
+    adb("shell", "input", "keyevent", "KEYCODE_DPAD_CENTER")
+    wait_for("First frame rendered")
+    # Remove the first report only after the second player has rendered a frame.
+    # Its next onPause must report the same profile and the stored playback target.
+    adb("shell", "run-as", BROWSER, "rm", "-f", "files/native-playback-check.json")
+    sleep(4)
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    deadline = monotonic() + 12
+    while monotonic() < deadline:
+        try:
+            resumed = json.loads(adb("exec-out", "run-as", BROWSER, "cat", "files/native-playback-check.json"))
+        except (subprocess.CalledProcessError, json.JSONDecodeError):
+            sleep(.3)
+            continue
+        if (not resumed["profileCaptured"] or resumed.get("profile") != report.get("profile")
+                or resumed["firstFrameMs"] < 0 or resumed["duration"] != report["duration"]
+                or abs(resumed["resumeTarget"] - report["position"]) > 1000
+                or resumed["position"] <= resumed["resumeTarget"]):
+            raise RuntimeError("Playback did not resume at the saved position for this profile.")
+        print("Verified native playback resumed and advanced from the profile's saved position.")
+        return
+    raise RuntimeError("No playback report after resuming from Cinema.")
 
 
 def main():

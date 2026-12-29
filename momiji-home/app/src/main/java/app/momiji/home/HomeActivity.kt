@@ -392,6 +392,11 @@ class HomeActivity : Activity() {
                 historyLoading = false
                 val changed = loaded?.recent != library.recent
                 library = loaded ?: CinemaLibrary(profileId, emptyList())
+                if (page == Page.CINEMA && loaded != null && loaded.recent.isEmpty()) {
+                    movieQuery = ""
+                    movieSection = Section.ALL
+                    gridPage = 0
+                }
                 if (changed || restoreFocusPending || page == Page.CINEMA || search.isNotEmpty()) render(true)
                 else reportCinemaReady()
             }
@@ -421,7 +426,7 @@ class HomeActivity : Activity() {
                 val changed = foundFeeds != feeds
                 feeds = foundFeeds
                 feedsLoading=false
-                if (changed || restoreFocusPending) render(true)
+                if (changed || restoreFocusPending || (page == Page.APPS && search.isNotBlank())) render(true)
                 else reportCinemaReady()
             }
         }
@@ -490,7 +495,7 @@ class HomeActivity : Activity() {
             }
         }
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
-        headerAction(if (!winter && page == Page.HOME) "Домой ·" else "Домой", 72, accent, "nav:home") { changePage(Page.HOME) }
+        headerAction("Домой", 72, accent, "nav:home") { changePage(Page.HOME) }
         headerAction("Кино", 63, accent, "nav:cinema") { changePage(Page.CINEMA) }
         headerAction("Приложения", 102, accent, "nav:apps") { changePage(Page.APPS) }
         headerAction("Игры", 65, accent, "nav:games") { changePage(Page.GAMES) }
@@ -511,10 +516,10 @@ class HomeActivity : Activity() {
         val cinema = tiles.first { it.tag == "nav:cinema" }
         home.nextFocusRightId = cinema.id
         cinema.nextFocusLeftId = home.id
-        val firstApp = tiles.firstOrNull { it.tag.toString().startsWith("app:") }
-        if (page == Page.HOME && firstApp != null) {
-            firstApp.nextFocusUpId = home.id
-            home.nextFocusDownId = firstApp.id
+        val firstContent = tiles.firstOrNull { !it.tag.toString().startsWith("nav:") }
+        if (page == Page.HOME && firstContent != null) {
+            firstContent.nextFocusUpId = home.id
+            home.nextFocusDownId = firstContent.id
         }
         val focusGeneration=renderVersion
         main.post {
@@ -528,8 +533,8 @@ class HomeActivity : Activity() {
             val target = tiles.firstOrNull { it.tag == focusedTag } ?: nearby ?: when (page) {
                 Page.CINEMA -> firstMovie ?: tiles.firstOrNull { it.tag == "cinema:open" }
                     ?: tiles.firstOrNull { it.tag == "cinema:${movieSection.name}" } ?: cinema
-                Page.APPS -> firstMovie ?: firstApp
-                else -> firstApp ?: firstMovie
+                Page.HOME -> firstContent
+                Page.APPS, Page.GAMES -> firstMovie ?: tiles.firstOrNull { it.tag.toString().startsWith("app:") }
             } ?: tiles.firstOrNull { it.tag.toString().startsWith("media:") } ?: tiles.firstOrNull()
             if (!pointerMode) {
                 if (target?.requestFocus() == true) restoreFocusPending=false
@@ -1298,6 +1303,14 @@ class HomeActivity : Activity() {
 
     private fun showSearch() {
         val movies = page == Page.CINEMA
+        if (movies && library.recent.isEmpty()) {
+            toast(when {
+                historyLoading -> "Загружаем историю просмотра…"
+                historyFailed -> "Не удалось загрузить историю просмотра"
+                else -> "В коллекции пока нет фильмов и серий"
+            })
+            return
+        }
         val input = EditText(this).apply {
             setSingleLine(true)
             hint = if (movies) "Название фильма, серии или сайт" else "Приложение, фильм или сайт"
@@ -1690,8 +1703,8 @@ class HomeActivity : Activity() {
 
     override fun onBackPressed() {
         when {
-            page == Page.CINEMA && movieQuery.isNotEmpty() -> filterMovies(query = "")
-            page == Page.CINEMA && movieSection != Section.ALL -> filterMovies(Section.ALL)
+            page == Page.CINEMA && library.recent.isNotEmpty() && movieQuery.isNotEmpty() -> filterMovies(query = "")
+            page == Page.CINEMA && library.recent.isNotEmpty() && movieSection != Section.ALL -> filterMovies(Section.ALL)
             page != Page.HOME -> changePage(Page.HOME)
             scroll.scrollY > dp(20) -> scroll.smoothScrollTo(0, 0)
             else -> super.onBackPressed()
