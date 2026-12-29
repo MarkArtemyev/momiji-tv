@@ -2,7 +2,17 @@
 
 ## Home
 
-Use D-pad arrows and OK to navigate. Long-press a card for its actions. The header provides Home, Apps, Games, profile selection and Settings. Search can use the remote's search/menu key, Ctrl+F on a keyboard, or the installed system voice recognizer.
+Use D-pad arrows and OK to navigate. Long-press a card for its actions. The header provides Home, Cinema, Apps, Games, profile selection and Settings. Menu opens settings. Search or Ctrl+F opens text search. The Apps page also offers the system voice recognizer.
+
+### Cinema
+
+From the first favorite app, press **Up → Right → OK** to open **Кино**. Use **Все** for the whole collection, **Досмотреть** for unfinished items or **Просмотрено** for completed ones. **Поиск** matches all the entered words across the title and site in the current filter. Back clears the search first, then the filter, then returns Home.
+
+Press **OK** on a movie to open its original page. Start **Видеоплеер** in Browser when the stream is available. Home skips the saved position for completed items. The site can still supply its own position. Use the player's restart action to watch from the beginning.
+
+Hold **OK** to change the watch status, open the page without requesting a resume, or delete the bookmark. **Вернуть в продолжение** restores a manually completed item when its saved position is still eligible for resuming.
+
+### Appearance and display
 
 In appearance settings, choose card size, columns, font, accent, corners and wallpaper. App labels are hidden by default; **Подписи приложений** restores them. Accessibility names remain available even when the visual title is hidden. Cards without artwork keep a readable fallback.
 

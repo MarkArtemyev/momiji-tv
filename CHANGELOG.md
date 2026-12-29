@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Home 0.5.0
+
+- **Кино** lists films and episodes from Momiji's native player. Each local profile has its own collection, search and filters for unfinished and watched items.
+- The Home row shows time remaining, site and progress. Global search now includes the active profile's movies alongside apps and service cards.
+- Long-press OK to mark a film as watched, restore a saved position, open its page or delete one entry. Changes apply only if the bookmark still matches the version on screen.
+
 ### Browser 0.4.0
 
 - Browser ranks visible players before limiting the list of streams. It handles open shadow roots and embedded players, checks for actual playback progress, and suppresses offers for recognizable ads, teasers and looping thumbnails.

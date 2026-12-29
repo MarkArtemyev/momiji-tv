@@ -18,13 +18,13 @@ Momiji Home is an Android TV launcher with local profiles and customizable layou
 
 <img src="docs/images/browser.png" width="100%" alt="Momiji Browser with search, website shortcuts and a fox overlooking a moonlit mountain village">
 
-*Browser 0.3.3 and Home 0.4.3 captured on a 1080p Android TV 14 emulator. Installed apps and available content vary by device.*
+*Browser 0.3.3 and Home 0.5.0 captured on a 1080p Android TV 14 emulator. Installed apps and available content vary by device.*
 
 ## One home, two companion apps
 
 | Component | What it does | Version |
 | --- | --- | --- |
-| **Momiji Home** | Native launcher with profiles, categories, custom artwork and local watch history | **0.4.3** |
+| **Momiji Home** | Native launcher with profiles, categories, custom artwork and a searchable movie collection | **0.5.0** |
 | **Momiji Browser** | WebView browser with remote navigation, filtering and a Media3 video player | **0.4.0** |
 | **Network core** | Shared filtering, TCP/SOCKS5 routing and optional encrypted DNS | Shared source |
 
@@ -38,6 +38,7 @@ Both apps can run independently. Install the pair to share network settings and 
 
 - Arrange, rename and hide applications; build your own categories and favorites.
 - Give each local profile its own layout, appearance, game shortcuts and playback history.
+- Open **Кино** for up to 200 films and episodes from the native player. Search by title or site, check how much time is left, or hold OK to mark an item as watched. Restore a manual mark to resume at the saved position.
 - Choose card sizes, grid density, accent colors, fonts, corners and custom backgrounds.
 - Keep app cards clean with centered icons and optional labels. Content titles stay readable.
 - Choose a winter village, autumn mountains or a personal wallpaper. Switching to a built-in scene preserves the imported image.

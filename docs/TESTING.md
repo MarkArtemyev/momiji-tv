@@ -1,5 +1,13 @@
 # Testing and preview status
 
+## Home 0.5.0 and Browser 0.4.0 · resume from Cinema
+
+The [Android TV 14 run](https://github.com/MarkArtemyev/momiji-tv/actions/runs/52579544366) passed 39 network checks, 46 display and playback checks, 25 Chromium checks and 26 Home data checks. Both apps built in debug and release configurations and passed debug lint with warnings.
+
+On the 1920 × 1080 emulator the remote opened the six-minute feature alongside a looping preview. After 14 seconds the test left the native player, checked the profile's bookmark and found the title on both Home and **Кино**. The test used the accessibility tree to check focus and selection. It opened the original page again via the card, started the player through Menu and OK, then confirmed the same profile, a resume target within one second of the saved position and further playback.
+
+The collection tests cover per-profile filtering, multiple episodes on one page, title and site search, the 200-item limit, manually completed items and stale edits. They run in Kotlin and against Android SQLite. The remote test uses local fixtures on an emulator. Real TV remotes and third-party sites need separate checks.
+
 ## Browser 0.4.0 · choosing the main video
 
 The [Android TV 14 run](https://github.com/MarkArtemyev/momiji-tv/actions/runs/52570071738) passed 39 network checks, 40 display and playback checks, 25 Chromium checks and 23 Home data checks. It built the debug and release variants and verified the default prompt and playback on the 1080p emulator.
