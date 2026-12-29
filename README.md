@@ -38,7 +38,8 @@ Both apps can run independently. Install the pair to share network settings and 
 - Give each local profile its own layout, appearance, game shortcuts and playback history.
 - Choose card sizes, grid density, accent colors, fonts, corners and custom backgrounds.
 - Keep app cards clean with centered icons and optional labels. Content titles stay readable.
-- Turn on falling maple leaves, fireflies or stars, with per-profile speed, density and color controls.
+- Choose a winter village, autumn mountains or a personal wallpaper. Switching to a built-in scene preserves the imported image.
+- Turn on snow, falling maple leaves, fireflies or stars, with per-profile speed, density and color controls.
 - Tune a Mini-LED TV with presets for a dark room, a bright room and games. Home reads the panel's modes, HDR formats and brightness. It sets refresh rate, wide colour and HDR for its own window. After a one-time ADB grant, it also sets the system's frame-rate matching, HDR formats and ALLM. Each preset comes with a checklist for the TV's picture menu.
 - Use a dedicated games view with gamepad detection and a shortcut to Bluetooth settings.
 - Import and export layout settings without exporting history or account data.
@@ -46,6 +47,8 @@ Both apps can run independently. Install the pair to share network settings and 
 Home uses Android Views and Canvas. Artwork loading is limited to visible cards, responses and caches are bounded, and background work is cancelled when the screen leaves the foreground. Low-RAM and reduced-motion settings are respected; atmospheric effects are off by default.
 
 ## Browse from the couch
+
+The winter scene, icons and fonts are included in Browser. Choose **Заставка** to enjoy the valley without controls. Press OK or Back to return. For a still image, disable effects from **Меню → Ещё**.
 
 - Use **Вкладки** to keep up to eight pages with one active WebView. Return to a saved page with **Продолжить**.
 - Set the input mode, desktop view and image loading for individual sites. Manage recent pages via **История** and **Изменить**.

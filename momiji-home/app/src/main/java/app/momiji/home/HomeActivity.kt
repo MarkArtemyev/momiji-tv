@@ -490,7 +490,7 @@ class HomeActivity : Activity() {
             Page.GAMES -> "Игры и быстрый запуск  ·  Фон Momiji приостанавливается во время игры"
         }
         content.addView(text(caption, if (winter) 13f else 12f, muted),
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(if (winter) 28 else 22) })
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(if (winter) 21 else 22) })
     }
 
     private fun renderHome(profile: HomeProfile) {
@@ -631,7 +631,18 @@ class HomeActivity : Activity() {
         val row = newRow(title)
         entries.take(16).forEach { row.addView(appTile(it, profile,"row:$title"), appRowParams()) }
     }
-    private fun appRowParams() = rowParams(intArrayOf(132,156,190)[currentLayout.cardSize], intArrayOf(86,104,128)[currentLayout.cardSize])
+    private fun appRowParams(): LinearLayout.LayoutParams {
+        val size = currentLayout.cardSize
+        if (!winter || page != Page.HOME) return rowParams(intArrayOf(132,156,190)[size], intArrayOf(86,104,128)[size])
+        // Match the 16:9 TV banners. Use the full row between the left safe margin
+        // and the artwork, with room for the focus outline on both ends.
+        val metrics = resources.displayMetrics
+        val room = (metrics.widthPixels * .70f).toInt() - dp(48)
+        val count = ((room + dp(12)) / dp(intArrayOf(128,156,208)[size])).coerceIn(2, 8)
+        val width = ((room - dp(12) * (count - 1)) / count).coerceAtLeast(dp(78))
+        val height = (width * 9 + 8) / 16
+        return LinearLayout.LayoutParams(width, height).apply { rightMargin = dp(12) }
+    }
     private fun isGame(app: AppEntry) = app.isGame || app.key in currentGames
 
     private fun appTile(app: AppEntry, profile: HomeProfile,scope: String="grid"): HomeTileView {
@@ -675,7 +686,8 @@ class HomeActivity : Activity() {
         actions.forEach { (label, subtitle, action) ->
             val tile = makeTile(label, subtitle, "action", profile.accent, "action:$label")
             tile.setOnClickListener { action() }
-            row.addView(tile, rowParams(194, 76))
+            val compact = winter && page == Page.HOME && !currentLayout.largeText
+            row.addView(tile, rowParams(194, if (compact) 65 else 76))
         }
     }
 
@@ -689,10 +701,6 @@ class HomeActivity : Activity() {
             isHorizontalScrollBarEnabled = false
             clipChildren = false
             clipToPadding = false
-            if (scene && store.performanceMode != PerformanceMode.LITE) {
-                isHorizontalFadingEdgeEnabled = true
-                setFadingEdgeLength(dp(24))
-            }
             setPadding(inset, dp(5), inset, dp(8))
             setOnScrollChangeListener { _,_,_,_,_ -> visibleArtwork.updateSoon() }
         }
@@ -701,14 +709,14 @@ class HomeActivity : Activity() {
         content.addView(viewport, LinearLayout.LayoutParams(-1, -2).apply {
             leftMargin = -inset
             rightMargin = if (scene) (resources.displayMetrics.widthPixels * .30f).toInt() - dp(40) else -inset
-            bottomMargin = dp(15)
+            bottomMargin = dp(if (scene) 8 else 15)
         })
         return row
     }
 
     private fun sectionTitle(title: String) {
         content.addView(text(title, 15f, white).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) },
-            LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
+            LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(if (winter && page == Page.HOME) 7 else 9) })
     }
 
     private fun makeTile(label: String, sub: String, kind: String, tint: Int, tag: String): HomeTileView = HomeTileView(this, winter).apply {

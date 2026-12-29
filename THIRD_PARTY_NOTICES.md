@@ -46,7 +46,16 @@ Momiji can connect to a separately installed SOCKS5 proxy. ByeDPI and ByeDPIAndr
 - https://github.com/hufrea/byedpi
 - https://github.com/dovecoteescapee/ByeDPIAndroid
 
+## Start page fonts
+
+The winter start page includes the original variable fonts from Google Fonts. Both are stored locally and distributed under the SIL Open Font License 1.1.
+
+- [Lora](https://github.com/google/fonts/tree/main/ofl/lora) · [license and copyright](momiji-browser/app/src/main/assets/home/fonts/Lora-OFL.txt)
+- [Manrope](https://github.com/google/fonts/tree/main/ofl/manrope) · [license and copyright](momiji-browser/app/src/main/assets/home/fonts/Manrope-OFL.txt)
+
 ## Names and screenshots
+
+The local shortcut drawings identify the destination websites. Service names and trademarks belong to their respective owners.
 
 Android, Google TV and third-party app names/icons shown by the device belong to their respective owners. Screenshots demonstrate the launcher displaying installed applications and do not imply endorsement or an official partnership.
 

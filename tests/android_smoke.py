@@ -22,14 +22,35 @@ BROWSER = "app.momiji.tv"
 def capture_tv_screens(adb):
     """Capture normal launches before the smoke fixture adds a history entry."""
     directory = ROOT / "build/tv-screens"
+    directory.mkdir(parents=True, exist_ok=True)
+
+    def diagnose(package):
+        # Only ever run on the fresh test AVD. Report app crashes even if the TV
+        # launcher is already back in the foreground when the wait expires.
+        crashes = adb("logcat", "-d", "-b", "crash", "-t", "100")
+        if f"Process: {package}," in crashes or f">>> {package} <<<" in crashes:
+            print(crashes[-3600:])
+            raise RuntimeError(f"{package} crashed during a normal TV launch.")
+        for line in adb("shell", "dumpsys", "activity", "activities").splitlines():
+            if "ResumedActivity" in line or "topResumedActivity" in line:
+                print(line.strip()[:240])
+        if "ANR in " + package in adb("logcat", "-d", "-s", "ActivityManager:E"):
+            raise RuntimeError(f"{package} did not respond during launch.")
 
     def wait_for_window(package):
-        deadline = monotonic() + 20
+        deadline = monotonic() + 14
+        last = None
         while monotonic() < deadline:
             windows = adb("shell", "dumpsys", "window", "displays")
-            if any("mCurrentFocus=" in line and f" {package}/" in line for line in windows.splitlines()):
+            focus = next((line.strip() for line in windows.splitlines() if "mCurrentFocus=" in line), "")
+            if focus != last:
+                print("TV display:", focus[:240])
+                last = focus
+            if f"{package}/" in focus:
                 return
             sleep(.5)
+        (directory / "focus-loss.png").write_bytes(adb("exec-out", "screencap", "-p", binary=True))
+        diagnose(package)
         raise RuntimeError(f"{package} did not gain focus on the TV display.")
 
     def launch(package, activity):
@@ -45,20 +66,31 @@ def capture_tv_screens(adb):
         width, height = struct.unpack_from(">II", png, 16)
         if width <= height:
             raise RuntimeError(f"Expected a landscape TV display, received {width}x{height}.")
-        directory.mkdir(parents=True, exist_ok=True)
         (directory / name).write_bytes(png)
         print(f"Captured {name} ({width}x{height}).")
 
     # On a fresh AVD the Android immersive-mode tutorial can cover either application.
     adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
     adb("shell", "wm", "dismiss-keyguard")
+    adb("shell", "svc", "power", "stayon", "true")
+    adb("shell", "settings", "put", "system", "screen_off_timeout", "1800000")
+    adb("shell", "settings", "put", "secure", "screensaver_enabled", "0")
     adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
-    launch(HOME, "HomeActivity")
-    sleep(5)  # Allow Home to enumerate the freshly installed apps and decode its wallpaper.
-    capture(HOME, "home.png")
-    launch(BROWSER, "MainActivity")
-    sleep(10)  # Allow a cold WebView, local fonts and wallpaper to finish rendering.
-    capture(BROWSER, "browser-search.png")
+    def start_and_capture(package, activity, filename, delay):
+        try:
+            launch(package, activity)
+            sleep(delay)
+            capture(package, filename)
+        except RuntimeError:
+            # A one-time setup window can steal focus during a cold emulator boot.
+            # Never accept a crash, an ANR or a screenshot from another application.
+            diagnose(package)
+            print("Reopening the TV activity after a focus interruption.")
+            launch(package, activity)
+            sleep(delay)
+            capture(package, filename)
+
+    start_and_capture(BROWSER, "MainActivity", "browser-search.png", 7)
     adb("shell", "input", "keyevent", "KEYCODE_DPAD_DOWN")
     # Search is wider than a single tile. Move to the left edge of the six-column row.
     for _ in range(5):
@@ -69,6 +101,7 @@ def capture_tv_screens(adb):
     adb("shell", "input", "keyevent", "KEYCODE_MENU")
     sleep(1)
     capture(BROWSER, "browser-toolbar.png")
+    start_and_capture(HOME, "HomeActivity", "home.png", 5)
 
 
 def main():
