@@ -50,7 +50,7 @@
     <string name="lite_on">Без картинок: вкл.</string>
     <string name="lite_off">Без картинок: выкл.</string>
     <string name="native_player">Видеоплеер</string>
-    <string name="movie_play">Смотреть в Momiji</string>
+    <string name="movie_play">Смотреть</string>
     <string name="movie_offer">Смотреть в Momiji  ·  %1$s  ·  Меню → ОК</string>
     <string name="movie_minutes">%1$d мин</string>
     <string name="movie_hours">%1$d ч %2$02d мин</string>

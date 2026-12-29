@@ -90,7 +90,7 @@
         android:layout_marginTop="18dp"
         android:layout_marginEnd="32dp"
         android:background="@drawable/panel"
-        android:clipChildren="false"
+        android:clipChildren="true"
         android:clipToPadding="false"
         android:elevation="12dp"
         android:orientation="vertical"
