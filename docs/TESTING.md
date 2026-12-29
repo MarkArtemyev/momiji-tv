@@ -1,6 +1,6 @@
 # Testing and preview status
 
-Preview versions tested here are Home **0.4.1** and Browser **0.3.1**.
+The historical verification table below covers Home **0.4.1** and Browser **0.3.1**.
 
 ## Verified locally
 
@@ -61,13 +61,16 @@ They do not touch a display. Whether a vendor's firmware honours each setting st
 npm ci --prefix tests/web-shield
 npx --prefix tests/web-shield playwright install chromium
 node tests/web-shield/run.js
+node tests/web-shield/navigation.js
 ```
 
-Run it after the core suite, which writes the real payloads the Kotlin core builds for some hosts. The suite installs exactly the document-start script the browser uses (AdGuard Scriptlets, ExtendedCss and `shield.js`) with a mock of the Kotlin bridge, and checks scriptlet timing, hiding (including iframes and strict CSP), HLS and `$jsonprune` rewriting for fetch and XHR players, popups, the AdGuard IMA stand-in, and that every scriptlet and raw JS rule in the bundled lists resolves and parses. A cross-origin video fixture also verifies timestamp handoff and expiry after its iframe is removed. Chromium is not Android WebView; WebView-specific behavior still needs a device.
+The navigation check uses the browser's home assets and D-pad script in Chromium at 960×540, 1280×720 and 1920×1080. It exercises short and long OK, history commands, removal, offline Home, external requests and nested horizontal scrolling. Set MOMIJI_CHROMIUM to a local Chromium executable if necessary.
+
+Run the shield test after the core suite, which writes the real payloads the Kotlin core builds for some hosts. The suite installs exactly the document-start script the browser uses (AdGuard Scriptlets, ExtendedCss and `shield.js`) with a mock of the Kotlin bridge, and checks scriptlet timing, hiding (including iframes and strict CSP), HLS and `$jsonprune` rewriting for fetch and XHR players, popups, the AdGuard IMA stand-in, and that every scriptlet and raw JS rule in the bundled lists resolves and parses. A cross-origin video fixture also verifies timestamp handoff and expiry after its iframe is removed. Chromium is not Android WebView; WebView-specific behavior still needs a device.
 
 After changing the bundled lists or the engine, rebuild the compiled filters with `./momiji-browser/gradlew -p tests/network-core compileProtection`, and the vendored AdGuard libraries with `tools/vendor-adguard.mjs`.
 
-The Build workflow installs both debug APKs on an Android TV 14 emulator. It runs Home's data checks and opens a local page in Browser. Tagged releases must pass this check before publishing. The other Android scenarios in the table above were tested separately.
+The Build workflow installs both debug APKs on an Android TV 14 emulator. It runs Home's data checks, opens a local page in Browser and checks that the page appears in recent sites and tabs under the same Home profile. Tagged releases must pass this check before publishing. The other Android scenarios in the table above were tested separately.
 
 To repeat the smoke check locally, build both debug APKs, boot an Android 8+ emulator and run:
 

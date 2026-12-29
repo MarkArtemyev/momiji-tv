@@ -1,4 +1,4 @@
-# Momiji Home 0.4.0
+# Momiji Home 0.4.2
 
 Native Android TV launcher with local profiles, categories, custom artwork, watch history and optional Canvas effects. App-card labels are hidden by default and can be restored in appearance settings.
 

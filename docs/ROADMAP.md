@@ -8,9 +8,9 @@
 
 ## Browser and playback
 
-- Website compatibility profiles for filtering, input mode and playback behavior.
+- Extend per-site display and input preferences with playback preferences for supported websites.
 - Broader authenticated-stream support for providers with cross-origin authorization.
-- More complete tab, download and recovery workflows.
+- Improve recovery of dynamic pages in suspended tabs and evaluate a download manager for TV remotes.
 - Broader safe filter semantics and memory measurements for streaming filter updates on low-end TVs.
 
 ## Home and personalization

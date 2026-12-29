@@ -24,9 +24,11 @@ Momiji Home is an Android TV launcher with local profiles and customizable layou
 
 | Component | What it does | Version |
 | --- | --- | --- |
-| **Momiji Home** | Native launcher with profiles, categories, custom artwork and local watch history | **0.4.1** |
-| **Momiji Browser** | WebView browser with remote navigation, filtering and a Media3 video player | **0.3.1** |
+| **Momiji Home** | Native launcher with profiles, categories, custom artwork and local watch history | **0.4.2** |
+| **Momiji Browser** | WebView browser with remote navigation, filtering and a Media3 video player | **0.3.2** |
 | **Network core** | Shared filtering, TCP/SOCKS5 routing and optional encrypted DNS | Shared source |
+
+These versions describe this source tree. Check the tag on the [download page](https://github.com/MarkArtemyev/momiji-tv/releases) for published builds.
 
 Both apps can run independently. Install the pair to share network settings and resume native playback from Home. Companion access requires matching APK signatures.
 
@@ -45,6 +47,8 @@ Home uses Android Views and Canvas. Artwork loading is limited to visible cards,
 
 ## Browse from the couch
 
+- Use **Вкладки** to keep up to eight pages with one active WebView. Return to a saved page with **Продолжить**.
+- Set the input mode, desktop view and image loading for individual sites. Manage recent pages via **История** and **Изменить**.
 - Switch between element focus and a free cursor for websites that need mouse-style navigation.
 - Open direct supported video streams in a native Media3 player with seeking, subtitles, quality selection and playback statistics.
 - With Android's frame-rate matching set to Always, the native player switches the screen to the film's own rate (24, 23.976, 25, 50 Hz…). It measures the rate when the stream does not declare it and pauses while the screen changes mode.
@@ -89,7 +93,7 @@ No root access, interception certificate or Android VPN service is required for 
 1. Download both APKs from [Releases](https://github.com/MarkArtemyev/momiji-tv/releases).
 2. Install them using Android's package installer or the explicit-device ADB commands in [Installation](docs/INSTALLATION.md).
 3. Open Momiji Home, then choose apps and appearance. Keep the original launcher available while evaluating the preview.
-4. Open Browser and use **Menu** for navigation, controls and **Network & protection**.
+4. Open Browser and use **Меню** for navigation and **Ещё → Сеть и защита** for network settings.
 
 The interface is currently Russian. Android 8+ is supported by the manifests; device-specific launcher behavior, remote keys, HDMI, channels, sleep/resume and long-session performance still need validation on physical televisions. The published preview uses the existing development signing certificate. See [signing and update compatibility](docs/BUILDING.md#signing).
 

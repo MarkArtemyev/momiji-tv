@@ -41,7 +41,10 @@ async function checkHome(page, commands, width) {
   await page.goto(home + 'index.html');
   await render();
   await page.waitForSelector('#scene.art');
-  assert.equal(await focused(), 'search');
+  // Match the TV's initial input configuration, including a stationary pointer after layout.
+  await page.evaluate(() => window.momiji.setInputMode('keys'));
+  await page.dispatchEvent('body', 'pointermove', { pointerType: 'mouse', movementX: 0, movementY: 0 });
+  assert.equal(await focused(), 'search', 'A stationary pointer must not steal the initial D-pad focus');
   assert.equal(await page.locator('#tiles button').count(), 12);
   assert.equal(await page.locator('#recent button').count(), 12);
   assert.equal(await page.locator('#resume span').textContent(), state.resume.title);
@@ -179,8 +182,7 @@ async function checkCarousel(page, width, rowWidth) {
 }
 
 (async () => {
-  const local = path.join(process.env.LOCALAPPDATA || '', 'ms-playwright/chromium-1260/chrome-win64/chrome.exe');
-  const browser = await chromium.launch({ executablePath: process.env.MOMIJI_CHROMIUM || (fs.existsSync(local) ? local : undefined) });
+  const browser = await chromium.launch({ executablePath: process.env.MOMIJI_CHROMIUM || undefined });
   try {
     const page = await browser.newPage();
     const commands = [], errors = [], external = [];

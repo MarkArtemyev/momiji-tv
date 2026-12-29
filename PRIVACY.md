@@ -4,6 +4,10 @@
 
 Home stores profiles, layouts, categories, app shortcuts, imported artwork and native-player history in its private storage. Browser stores settings, its WebView website data, paired-controller credentials and applicable standalone playback state. An app account is not required. Home profiles are not Android users and do not isolate website cookies or third-party accounts.
 
+Browser favorites and site preferences are shared on the device. The start page draws initials locally. Recent sites and saved tabs use separate storage for each active Home profile. Without Home, the browser uses standalone storage, including the older unscoped recent list. When Home is installed but unavailable, Browser does not expose that list or persist the new session. Switching profiles does not sign out of websites.
+
+**История** controls recent sites and saved tabs. Disabling it hides stored records until re-enabled and keeps new tabs in memory. Clearing removes the active profile's recent sites and saved tabs. Removing a recent entry also closes the matching saved tab. These actions leave WebView site data, cookies, favorites, host preferences and native video progress in place.
+
 History records the source page. If a user opens a direct signed media URL, that page can itself contain temporary query parameters. Do not share app databases or private storage as diagnostics. Layout export excludes history, account data and private images.
 
 ## Network requests
@@ -13,7 +17,8 @@ History records the source page. If a user opens a direct signed media URL, that
 - Filter updates contact the fixed AdGuard sources listed in the bundled manifests.
 - Optional DoH sends DNS queries to the selected Cloudflare or Google endpoint.
 - Optional SOCKS5 routes eligible Momiji requests through the proxy configured by the user.
-- The optional Gemini voice remote uses the API key entered on the TV. It sends the key, commands and screen context over HTTPS to Google's service. It is separate from ordinary browsing and Home operation.
+- Android's speech recognizer may use the network. After recognition, basic commands such as pause, back and volume use local controls without Gemini or screen capture.
+- With a Gemini key configured, other commands send the key, command, device and app context, available TV apps, recent conversation (up to three turns) and action results over HTTPS to Google. Screen sharing is optional on supported devices. New setups start with screenshots off. Existing key holders keep the previous setting until changed under **Пульт ИИ → Настройки Gemini**. Removing the key stops the active task and clears the conversation held in memory. This operation affects the local key only.
 
 The project does not require a central Momiji account or a bundled remote analytics service. Websites and optional third-party services have their own privacy policies. TCP splitting keeps TLS end to end and does not hide the device's public IP.
 

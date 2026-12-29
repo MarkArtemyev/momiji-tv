@@ -233,7 +233,10 @@
 
   function setInputMode(mode) {
     const pointer = mode === 'pointer';
-    if (pointerMode === pointer) return;
+    if (pointerMode === pointer) {
+      if (!pointer && current && current.isConnected && document.activeElement !== current) focus(current);
+      return;
+    }
     pointerMode = pointer;
     held = null;
     document.documentElement.classList.toggle('pointer-input', pointer);
@@ -389,7 +392,10 @@
       setInputMode('pointer'); focus(el); el._go();
     }
   });
-  addEventListener('pointermove', () => setInputMode('pointer'), { passive: true });
+  addEventListener('pointermove', e => {
+    // Chromium may refresh hover hit testing under a stationary mouse as the layout changes.
+    if (e.movementX || e.movementY || e.buttons) setInputMode('pointer');
+  }, { passive: true });
   addEventListener('pointerdown', () => setInputMode('pointer'), { passive: true });
   addEventListener('focusin', e => {
     if (!pointerMode && e.target.matches('.nav') && current !== e.target) focus(e.target);

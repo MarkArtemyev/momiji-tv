@@ -16,7 +16,10 @@ Layouts export through Android's file picker as JSON. Import creates a profile r
 
 ## Browser
 
-- **Menu** or holding OK opens browser controls.
+- Use **Меню**, the Menu key or a long OK press to open controls. **Ещё** groups less frequent actions, including reload, zoom, site options, network settings and PC pairing.
+- **Изменить** lets you remove a favorite or recent site after confirmation. Back exits editing. **История** controls recording and clearing.
+- **Вкладки** keeps up to eight distinct pages. Choose a saved page to open or close it. Switching reloads the page and tries to restore vertical scroll. Form input, navigation stacks and live sessions are not saved in suspended tabs. **Продолжить** on the browser start page reopens the most recently saved tab.
+- Choose input mode, desktop view and image loading on a website to override defaults for that host. Choose them on the start page to change the defaults. Use **Ещё → Сбросить вид и управление для сайта** to remove overrides.
 - **Element mode** moves focus among page elements.
 - **Cursor mode** uses the D-pad as a pointer for mouse-oriented sites.
 - Standard keyboard Tab, arrows and Enter remain available for forms and navigation.
@@ -25,7 +28,7 @@ Layouts export through Android's file picker as JSON. Import creates a profile r
 - In the native player, Menu opens available quality options, restart and statistics; Info opens statistics.
 - When Android's **Match content frame rate** is set to **Always** (the cinema preset in Home sets it), the native player switches the screen to the video's own rate, such as 23.976, 24, 25 or 50 Hz. If the stream does not declare its rate, the player measures it over the first frames. Playback pauses for 1.5 s while the screen changes mode. If the screen already shows a multiple of the new rate, for example 50 Hz for 25 fps, a quality change keeps the current mode. With other settings, the player only asks for seamless switches, as before. Statistics show the screen's refresh rate and the rate the player asked for.
 
-Native playback history belongs to the profile captured when playback starts. Switching Home profiles does not transfer an active playback checkpoint to the new profile. Resuming from Home opens the source page; start the native player again when it becomes available.
+Native playback history belongs to the profile captured when playback starts. Switching Home profiles does not transfer an active playback checkpoint to the new profile. Resuming from Home opens the source page; start the native player again when it becomes available. The picker marks the matching stream with **Продолжить** when the site exposes a stable identity. If the saved stream is missing, choose a replacement explicitly. The player menu includes a restart action.
 
 ## Computer controller
 
@@ -35,6 +38,6 @@ The controller uses local HTTP on port 8791. It is not intended for exposure to 
 
 ## Network & protection
 
-Open **Сеть и защита Momiji** from Home settings or the browser menu. Routing defaults to off; filtering defaults to on. Start with defaults, then select TCP splitting or your own SOCKS5 server only when needed. DoH is a separate optional choice.
+Open **Сеть и защита Momiji** from Home settings or **Меню → Ещё** in Browser. Routing defaults to off; filtering defaults to on. Start with defaults, then select TCP splitting or your own SOCKS5 server only when needed. DoH is a separate optional choice.
 
 Site exceptions restore normal filtering behavior for a site. A custom rule exception can permit one resource while other rules stay active. If login or playback fails, try a site exception and check third-party cookie/popup settings. Reopen the player or reload the page after changing routing.

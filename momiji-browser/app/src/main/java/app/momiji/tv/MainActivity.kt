@@ -16,7 +16,6 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -105,7 +104,6 @@ class MainActivity : Activity(), RemoteControl.Target {
     private var scriptsRevision = -1L
     private var pageEpoch = 0L
     private var cleanedEpoch = -1L
-    private var lastFrameAt = 0L
     private var resumed = false
     private var remoteClickAt = 0L
     private var pointerMode = false
@@ -122,30 +120,12 @@ class MainActivity : Activity(), RemoteControl.Target {
     private var pageFailed = false
     private var defaultUa = ""
 
-    private val held = BooleanArray(4)
-    private val heldSince = LongArray(4)
-    private val lastArrow = LongArray(4)
-    private var ticking = false
+    private lateinit var pointer: BrowserPointer
     private var okLong = false
-    private var topPushSince = 0L
     private var lastBack = 0L
 
     private val density by lazy { resources.displayMetrics.density }
-    private val vFactor by lazy { ViewConfiguration.get(this).scaledVerticalScrollFactor }
-    private val hFactor by lazy { ViewConfiguration.get(this).scaledHorizontalScrollFactor }
     private val imm by lazy { getSystemService(InputMethodManager::class.java) }
-
-    private val ticker = object : Runnable {
-        override fun run() {
-            if (held.none { it }) {
-                ticking = false
-                lastFrameAt = 0L
-                return
-            }
-            step()
-            cursor.postOnAnimation(this)
-        }
-    }
 
     private val mediaPoll = object : Runnable {
         override fun run() {
@@ -188,6 +168,8 @@ class MainActivity : Activity(), RemoteControl.Target {
         web.isSaveEnabled = false // Restore WebView state only after checking its profile.
         web.alpha = 0f
         cursor = findViewById(R.id.cursor)
+        pointer = BrowserPointer(web, cursor, { customView }, { resumed && webAlive && readyForInput },
+            { okLong = true }, { showToolbar(false) })
         progress = findViewById(R.id.progress)
         fullscreen = findViewById(R.id.fullscreen)
         toolbar = findViewById(R.id.toolbar)
@@ -244,6 +226,7 @@ class MainActivity : Activity(), RemoteControl.Target {
                 media.clear()
             }
         }
+        web.onResume()
         readyForInput = true
         val saved = savedBrowser?.takeIf { scope != null && it.getString("scope") == scope && session?.remember == true }
         savedBrowser = null
@@ -256,7 +239,10 @@ class MainActivity : Activity(), RemoteControl.Target {
                 track(it)
                 session?.tabs?.entries?.find { page -> page.url == it }?.let { page -> session?.resume(page) }
             }
-        } else if (changed && !external) load(HOME)
+        } else if (changed && !external) {
+            externalNavigationPending = true
+            load(HOME)
+        }
         firstStart = false
         if (!changed) {
             web.alpha = 1f
@@ -275,7 +261,6 @@ class MainActivity : Activity(), RemoteControl.Target {
         super.onResume()
         resumed = true
         if (webAlive) {
-            web.onResume()
             profiles.read(::bindProfile)
         }
     }
@@ -346,14 +331,7 @@ class MainActivity : Activity(), RemoteControl.Target {
     }
 
     private fun resetHeld() {
-        held.fill(false)
-        ticking = false
-        lastFrameAt = 0L
-        topPushSince = 0L
-        if (::cursor.isInitialized) {
-            cursor.removeCallbacks(ticker)
-            cursor.setPressedLook(false)
-        }
+        if (::pointer.isInitialized) pointer.reset()
     }
 
     private fun inputConfig() = "{focus:${store.focusMode},pointer:$pointerMode}"
@@ -368,7 +346,7 @@ class MainActivity : Activity(), RemoteControl.Target {
         resetHeld()
         if (!pointer) {
             cursor.hideNow()
-            this.pointer(MotionEvent.ACTION_HOVER_EXIT, cursor.cx, cursor.cy)
+            this.pointer.motionEvent(MotionEvent.ACTION_HOVER_EXIT, cursor.cx, cursor.cy)
         } else if (!toolbarOpen) {
             web.requestFocusFromTouch()
         }
@@ -511,12 +489,13 @@ class MainActivity : Activity(), RemoteControl.Target {
     }
 
     private fun applySite(url: String, force: Boolean = false) {
+        val oldFocus = store.focusMode
         if (!store.selectSite(url) && !force) return
         val lite = store.site != null && store.liteMode
         web.settings.blockNetworkImage = lite
         web.settings.loadsImagesAutomatically = !lite
         applyUa()
-        installStartScript()
+        if (force || oldFocus != store.focusMode) installStartScript()
     }
 
     private fun applyUa() {
@@ -621,9 +600,8 @@ class MainActivity : Activity(), RemoteControl.Target {
         item(getString(R.string.zoom_out)) { web.zoomOut() }
         item(getString(if (store.desktop) R.string.desktop_on else R.string.desktop_off)) {
             store.desktop = !store.desktop
-            val before = web.settings.userAgentString
             applyUa()
-            if (before == web.settings.userAgentString) web.reload()
+            web.reload()
         }
         item(getString(if (store.liteMode) R.string.lite_on else R.string.lite_off)) {
             store.liteMode = !store.liteMode
@@ -632,10 +610,9 @@ class MainActivity : Activity(), RemoteControl.Target {
         }
         if (site != null) item(getString(R.string.site_defaults)) {
             store.resetSite()
-            val before = web.settings.userAgentString
             applySite(documentUrl, true)
             refreshChips()
-            if (before == web.settings.userAgentString) web.reload()
+            web.reload()
         }
         item(ads) {
             store.adBlock = !store.adBlock
@@ -684,7 +661,7 @@ class MainActivity : Activity(), RemoteControl.Target {
     }
 
     override fun remoteInput(events: org.json.JSONArray) {
-        if (!resumed || !webAlive) return
+        if (!resumed || !webAlive || !readyForInput) return
         for (i in 0 until events.length().coerceAtMost(20)) {
             val e = events.optJSONObject(i) ?: continue
             when (e.optString("type")) {
@@ -695,7 +672,7 @@ class MainActivity : Activity(), RemoteControl.Target {
                     cursor.moveTo(x.toFloat().coerceIn(0f, 1f) * (cursor.width - 1).coerceAtLeast(0),
                         y.toFloat().coerceIn(0f, 1f) * (cursor.height - 1).coerceAtLeast(0))
                     cursor.show()
-                    pointer(MotionEvent.ACTION_HOVER_MOVE, cursor.cx, cursor.cy)
+                    pointer.motionEvent(MotionEvent.ACTION_HOVER_MOVE, cursor.cx, cursor.cy)
                 }
                 "click" -> {
                     setPointerMode(true)
@@ -703,16 +680,16 @@ class MainActivity : Activity(), RemoteControl.Target {
                     val down = SystemClock.uptimeMillis()
                     remoteClickAt = down
                     val x = cursor.cx; val y = cursor.cy
-                    val receiver = if (toolbarOpen) window.decorView else target()
-                    touch(receiver, MotionEvent.ACTION_DOWN, down, x, y)
+                    val receiver = if (toolbarOpen) window.decorView else pointer.target()
+                    pointer.touch(receiver, MotionEvent.ACTION_DOWN, down, x, y)
                     cursor.postDelayed({
-                        if (resumed && webAlive) touch(receiver, MotionEvent.ACTION_UP, down, x, y)
+                        if (resumed && webAlive) pointer.touch(receiver, MotionEvent.ACTION_UP, down, x, y)
                     }, 40)
                 }
                 "scroll" -> {
                     setPointerMode(true)
                     val x = e.optDouble("x", 0.0); val y = e.optDouble("y", 0.0)
-                    if (x.isFinite() && y.isFinite()) pointer(MotionEvent.ACTION_SCROLL, cursor.cx, cursor.cy,
+                    if (x.isFinite() && y.isFinite()) pointer.motionEvent(MotionEvent.ACTION_SCROLL, cursor.cx, cursor.cy,
                         -y.toFloat().coerceIn(-6f, 6f), x.toFloat().coerceIn(-6f, 6f))
                 }
                 "text" -> {
@@ -984,7 +961,8 @@ class MainActivity : Activity(), RemoteControl.Target {
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val code = e.keyCode
-        if (!readyForInput && (isOk(code) || code == KeyEvent.KEYCODE_MENU || code == KeyEvent.KEYCODE_SEARCH)) return true
+        if (!readyForInput && code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN &&
+            code != KeyEvent.KEYCODE_VOLUME_MUTE) return true
         val up = e.action == KeyEvent.ACTION_UP
         if (okLong && isOk(code)) {
             if (up) okLong = false
@@ -1032,8 +1010,9 @@ class MainActivity : Activity(), RemoteControl.Target {
         // An alphabetic Bluetooth/USB keyboard needs normal caret, Tab and Enter behavior.
         if (keyboard) return super.dispatchKeyEvent(e)
         if (store.focusMode && customView == null) {
-            if (isOk(code) && !up && e.repeatCount > 0 && e.eventTime - e.downTime >= LONG_PRESS) {
-                okLong = true
+            if (isOk(code) && !e.isCanceled && (up || e.repeatCount > 0) &&
+                e.eventTime - e.downTime >= BrowserPointer.LONG_PRESS) {
+                okLong = !up
                 showToolbar(false)
                 return true
             }
@@ -1041,14 +1020,14 @@ class MainActivity : Activity(), RemoteControl.Target {
         }
         return when (code) {
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_UP,
-            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN -> arrow(e)
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> ok(e)
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN -> pointer.arrow(e)
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> pointer.ok(e)
             KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> {
-                if (!up) page(-1)
+                if (!up) pointer.page(-1)
                 true
             }
             KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> {
-                if (!up) page(1)
+                if (!up) pointer.page(1)
                 true
             }
             else -> super.dispatchKeyEvent(e)
@@ -1056,148 +1035,6 @@ class MainActivity : Activity(), RemoteControl.Target {
     }
 
     private fun isOk(code: Int) = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER
-
-    private fun arrow(e: KeyEvent): Boolean {
-        val i = when (e.keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> LEFT
-            KeyEvent.KEYCODE_DPAD_UP -> UP
-            KeyEvent.KEYCODE_DPAD_RIGHT -> RIGHT
-            else -> DOWN
-        }
-        val now = SystemClock.uptimeMillis()
-        if (e.action == KeyEvent.ACTION_DOWN) {
-            if (!held[i]) {
-                if (now - lastArrow[i] > REPRESS) {
-                    heldSince[i] = now
-                    nudge(i)
-                }
-                held[i] = true
-                if (!ticking) {
-                    ticking = true
-                    cursor.postOnAnimation(ticker)
-                }
-            }
-            lastArrow[i] = now
-            cursor.show()
-        } else if (e.action == KeyEvent.ACTION_UP) {
-            held[i] = false
-            lastArrow[i] = now
-            cursor.scheduleHide()
-        }
-        return true
-    }
-
-    private fun nudge(i: Int) {
-        val n = NUDGE * density
-        when (i) {
-            LEFT -> move(-n, 0f)
-            UP -> move(0f, -n)
-            RIGHT -> move(n, 0f)
-            else -> move(0f, n)
-        }
-    }
-
-    private fun step() {
-        val now = SystemClock.uptimeMillis()
-        val frame = if (lastFrameAt == 0L) 1f else (now - lastFrameAt).coerceIn(0L, 40L) / (1000f / 60f)
-        lastFrameAt = now
-        var dx = 0f
-        var dy = 0f
-        for (i in 0..3) {
-            if (!held[i]) continue
-            val t = now - heldSince[i] - HOLD_DELAY
-            if (t <= 0) continue
-            val v = min(MAX_SPEED, BASE_SPEED + t * ACCEL) * density * frame
-            when (i) {
-                LEFT -> dx -= v
-                UP -> dy -= v
-                RIGHT -> dx += v
-                else -> dy += v
-            }
-        }
-        if (dx != 0f || dy != 0f) move(dx, dy)
-    }
-
-    private fun move(dx: Float, dy: Float) {
-        val x = cursor.cx + dx
-        val y = cursor.cy + dy
-        val nx = x.coerceIn(0f, cursor.width - 1f)
-        val ny = y.coerceIn(0f, cursor.height - 1f)
-        cursor.moveTo(nx, ny)
-        pointer(MotionEvent.ACTION_HOVER_MOVE, nx, ny)
-        val sx = x - nx
-        val sy = y - ny
-        if (sx != 0f || sy != 0f) pointer(MotionEvent.ACTION_SCROLL, nx, ny, -sy / vFactor, sx / hFactor)
-        if (sy < 0f && web.scrollY == 0 && customView == null) {
-            val now = SystemClock.uptimeMillis()
-            if (topPushSince == 0L) topPushSince = now
-            else if (now - topPushSince > TOP_PUSH) showToolbar(false)
-        } else {
-            topPushSince = 0L
-        }
-    }
-
-    private fun page(dir: Int) {
-        cursor.show()
-        pointer(MotionEvent.ACTION_SCROLL, cursor.cx, cursor.cy, -dir * cursor.height * 0.8f / vFactor)
-    }
-
-    private fun ok(e: KeyEvent): Boolean {
-        if (e.action == KeyEvent.ACTION_DOWN) {
-            if (e.repeatCount == 0) {
-                cursor.show()
-                cursor.setPressedLook(true)
-            } else if (e.isLongPress || e.eventTime - e.downTime >= LONG_PRESS) {
-                okLong = true
-                cursor.setPressedLook(false)
-                showToolbar(false)
-            }
-        } else if (e.action == KeyEvent.ACTION_UP) {
-            cursor.setPressedLook(false)
-            if (!e.isCanceled) tap()
-        }
-        return true
-    }
-
-    private fun target(): View = customView ?: web
-
-    private fun tap() {
-        val v = target()
-        if (v === web) web.requestFocusFromTouch()
-        val x = cursor.cx
-        val y = cursor.cy
-        val down = SystemClock.uptimeMillis()
-        touch(v, MotionEvent.ACTION_DOWN, down, x, y)
-        cursor.postDelayed({ touch(v, MotionEvent.ACTION_UP, down, x, y) }, 40)
-    }
-
-    private fun touch(v: View, action: Int, down: Long, x: Float, y: Float) {
-        val ev = motion(action, down, x, y, InputDevice.SOURCE_TOUCHSCREEN, MotionEvent.TOOL_TYPE_FINGER)
-        v.dispatchTouchEvent(ev)
-        ev.recycle()
-    }
-
-    private fun pointer(action: Int, x: Float, y: Float, v: Float = 0f, h: Float = 0f) {
-        val ev = motion(action, SystemClock.uptimeMillis(), x, y, InputDevice.SOURCE_MOUSE, MotionEvent.TOOL_TYPE_MOUSE, v, h)
-        target().dispatchGenericMotionEvent(ev)
-        ev.recycle()
-    }
-
-    private fun motion(action: Int, down: Long, x: Float, y: Float, source: Int, tool: Int, v: Float = 0f, h: Float = 0f): MotionEvent {
-        val props = MotionEvent.PointerProperties().apply {
-            id = 0
-            toolType = tool
-        }
-        val coords = MotionEvent.PointerCoords().apply {
-            this.x = x
-            this.y = y
-            pressure = 1f
-            size = 1f
-            if (v != 0f) setAxisValue(MotionEvent.AXIS_VSCROLL, v)
-            if (h != 0f) setAxisValue(MotionEvent.AXIS_HSCROLL, h)
-        }
-        return MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 1, arrayOf(props), arrayOf(coords), 0, 0, 1f, 1f, 0, 0, source, 0)
-    }
 
     private fun back() {
         if (customView != null) {
@@ -1471,18 +1308,6 @@ class MainActivity : Activity(), RemoteControl.Target {
         val MEDIA_EXTENSION = Regex("\\.(mp4|m3u8|mpd|webm|mp3|m4a|ts)$")
         const val HOME = "https://appassets.androidplatform.net/assets/home/index.html"
         const val REQ_VOICE = 7
-        const val LEFT = 0
-        const val UP = 1
-        const val RIGHT = 2
-        const val DOWN = 3
-        const val HOLD_DELAY = 200L
-        const val REPRESS = 150L
-        const val BASE_SPEED = 3f
-        const val ACCEL = 0.012f
-        const val MAX_SPEED = 15f
-        const val NUDGE = 7f
-        const val LONG_PRESS = 550L
-        const val TOP_PUSH = 1000L
         val REMOTE_KEYS = mapOf("ArrowLeft" to KeyEvent.KEYCODE_DPAD_LEFT, "ArrowRight" to KeyEvent.KEYCODE_DPAD_RIGHT,
             "ArrowUp" to KeyEvent.KEYCODE_DPAD_UP, "ArrowDown" to KeyEvent.KEYCODE_DPAD_DOWN,
             "Enter" to KeyEvent.KEYCODE_ENTER, "Escape" to KeyEvent.KEYCODE_ESCAPE, "Backspace" to KeyEvent.KEYCODE_DEL,
