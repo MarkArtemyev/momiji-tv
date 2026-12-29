@@ -1,4 +1,4 @@
-# Momiji Browser 0.3.3
+# Momiji Browser 0.4.0
 
 Android TV WebView browser with focus/cursor navigation, local PC control, filtering and a Media3 player. Optional routing supports TCP splitting, external SOCKS5 and encrypted DNS.
 

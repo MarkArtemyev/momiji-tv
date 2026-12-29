@@ -10,6 +10,8 @@ Browser favorites and site preferences are shared on the device. The start page 
 
 History records the source page. If a user opens a direct signed media URL, that page can itself contain temporary query parameters. Do not share app databases or private storage as diagnostics. Layout export excludes history, account data and private images.
 
+Browser ranks visible media locally using playback state, screen coverage, recent controls and media requests on the page. The list of candidate streams is held in memory and cleared on navigation. There is no remote video discovery service. Automatic handoff to the native player is off by default and can be enabled for individual websites. Like other site preferences, this setting is shared on the device. The native player contacts the selected media server for playback.
+
 ## Network requests
 
 - Browsing contacts the chosen websites and their resources under the configured filter rules.

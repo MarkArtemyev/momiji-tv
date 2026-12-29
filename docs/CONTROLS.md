@@ -28,7 +28,10 @@ Layouts export through Android's file picker as JSON. Import creates a profile r
 - **Cursor mode** uses the D-pad as a pointer for mouse-oriented sites.
 - Standard keyboard Tab, arrows and Enter remain available for forms and navigation.
 - Play/pause and seeking keys control supported web video or the native player.
-- When a direct supported stream is discovered, **Видеоплеер** opens the Media3 player.
+- Start the film on the site. While **Смотреть в Momiji** is visible, press **Menu → OK** to open the main video. With no Menu key, hold OK to open the toolbar. You can also click the prompt.
+- The prompt requires an identifiable direct source, playback progress across two samples, a duration of at least five minutes and at least 12% of the screen. It appears once per identified video on a page. Short clips, live video and unclear matches can still be selected manually from **Меню → Видеоплеер** or **Меню → Ещё → Все найденные потоки** when a usable stream is available.
+- To opt in on one website, choose **Меню → Ещё → Автоматически открывать фильмы в Momiji на этом сайте**. The player only opens automatically after a recent input and a matching video request observed by WebView. If a device omits this request information, use the prompt. Turn the option off in the same menu or reset the site's preferences.
+- When a site uses a protected or opaque source, keep watching on the website. Play, pause and seek work where supported by the web player.
 - In the native player, Menu opens available quality options, restart and statistics; Info opens statistics.
 - When Android's **Match content frame rate** is set to **Always** (the cinema preset in Home sets it), the native player switches the screen to the video's own rate, such as 23.976, 24, 25 or 50 Hz. If the stream does not declare its rate, the player measures it over the first frames. Playback pauses for 1.5 s while the screen changes mode. If the screen already shows a multiple of the new rate, for example 50 Hz for 25 fps, a quality change keeps the current mode. With other settings, the player only asks for seamless switches, as before. Statistics show the screen's refresh rate and the rate the player asked for.
 

@@ -25,7 +25,7 @@ Momiji Home is an Android TV launcher with local profiles and customizable layou
 | Component | What it does | Version |
 | --- | --- | --- |
 | **Momiji Home** | Native launcher with profiles, categories, custom artwork and local watch history | **0.4.3** |
-| **Momiji Browser** | WebView browser with remote navigation, filtering and a Media3 video player | **0.3.3** |
+| **Momiji Browser** | WebView browser with remote navigation, filtering and a Media3 video player | **0.4.0** |
 | **Network core** | Shared filtering, TCP/SOCKS5 routing and optional encrypted DNS | Shared source |
 
 These versions describe this source tree. Check the tag on the [download page](https://github.com/MarkArtemyev/momiji-tv/releases) for published builds.
@@ -55,7 +55,8 @@ The winter scene, icons and fonts are included in Browser. Choose **Застав
 - Use **Вкладки** to keep up to eight pages with one active WebView. Return to a saved page with **Продолжить**.
 - Set the input mode, desktop view and image loading for individual sites. Manage recent pages via **История** and **Изменить**.
 - Switch between element focus and a free cursor for websites that need mouse-style navigation.
-- Open direct supported video streams in a native Media3 player with seeking, subtitles, quality selection and playback statistics.
+- Start a film or episode on a website. When **Смотреть в Momiji** appears, press **Menu → OK** to continue in the Media3 player. The browser checks which video is actually playing before suggesting a switch.
+- Enable automatic switching for the current website in **Меню → Ещё**. It is off by default. **Все найденные потоки** offers manual selection if the site has several sources.
 - With Android's frame-rate matching set to Always, the native player switches the screen to the film's own rate (24, 23.976, 25, 50 Hz…). It measures the rate when the stream does not declare it and pauses while the screen changes mode.
 - Continue native playback through a profile-scoped Home history.
 - Pair a computer browser over the local network for mouse, keyboard, text and playback controls.

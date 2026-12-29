@@ -1,5 +1,20 @@
 # Testing and preview status
 
+## Browser 0.4.0 · choosing the main video
+
+The [Android TV 14 run](https://github.com/MarkArtemyev/momiji-tv/actions/runs/52570071738) passed 39 network checks, 40 display and playback checks, 25 Chromium checks and 23 Home data checks. It built the debug and release variants and verified the default prompt and playback on the 1080p emulator.
+
+The display suite includes the stream catalog and the rules for offering a movie or starting it automatically. The Chromium suite covers actual input, frame geometry, open shadow roots, a canvas stream and changes of episode. It uses controlled metadata for the long-video, DRM and adaptive format cases.
+
+The Android TV job also plays two silent VP8 files served over loopback. A 12-second muted loop appears first. The 360-second feature has no extension in its URL. The test waits for the prompt, presses Menu and OK, verifies a first frame from Media3 and checks the playback time and duration. This exercises the default prompt. Automatic handoff is tested separately in the decision logic. Neither fixture needs a public video service or an account.
+
+The two files in `tests/fixtures` are generated entirely from color sources. To regenerate them with FFmpeg from the repository root, run
+
+```sh
+ffmpeg -f lavfi -i "color=c=0x182c46:s=256x144:r=2:d=360,drawbox=x=16:y=120:w=224:h=2:color=0xa4d5fb:t=fill" -an -c:v libvpx -g 12 -b:v 8k -threads 1 -speed 8 -map_metadata -1 tests/fixtures/feature.webm
+ffmpeg -f lavfi -i "color=c=0xb35031:s=160x90:r=4:d=12" -an -c:v libvpx -g 12 -b:v 8k -threads 1 -speed 8 -map_metadata -1 tests/fixtures/clip.webm
+```
+
 ## Winter build · Browser 0.3.3 and Home 0.4.3
 
 The [Android TV verification run](https://github.com/MarkArtemyev/momiji-tv/actions/runs/52564740146) builds both debug and release variants, runs lint, and exercises the debug apps on an Android TV 14 emulator at 1920 × 1080. It covers 39 core checks, 30 display checks, 13 web checks and 23 Home data checks. The browser also opens a local page and saves it to the active profile's recent sites and tabs.

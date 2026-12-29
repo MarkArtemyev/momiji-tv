@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Browser 0.4.0
+
+- Browser ranks visible players before limiting the list of streams. It handles open shadow roots and embedded players, checks for actual playback progress, and suppresses offers for recognizable ads, teasers and looping thumbnails.
+- The **Смотреть в Momiji** prompt offers a direct handoff with Menu and OK. Automatic switching requires an explicit preference on that website, a recent viewer action and an observed video request matching the active source.
+- The native player receives declared HLS and DASH media types even when the URL has no file extension. Uncertain sources still require a manual choice. Protected players stay on the site.
+
 ### Browser 0.3.3 and Home 0.4.3
 
 - The winter start page and launcher share a moonlit mountain village and fox. Browser adds a full-screen landscape, snowfall, reflected light, a new toolbar and TV focus styles. The scene pauses when hidden and respects reduced motion.
