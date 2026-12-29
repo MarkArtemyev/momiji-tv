@@ -244,6 +244,77 @@ object StoreSelfCheck {
                     check(runCatching { history.save(main.id,"Не тот ключ",page,100_000,300_000,contentId="token") }.isFailure)
                     history.clear(main.id)
                 }
+                test("watch_mark_and_restore_preserve_bookmarks_per_profile_and_episode") {
+                    val url = "$page?case=restore"
+                    val one = "a".repeat(64)
+                    val two = "b".repeat(64)
+                    history.save(main.id, "Серия 1", url, 120_345, 1_800_000, contentId = one)
+                    history.save(main.id, "Серия 2", url, 250_000, 1_800_000, contentId = two)
+                    history.save(other.id, "Серия 1", url, 700_000, 1_800_000, contentId = one)
+                    val first = checkNotNull(history.find(main.id, url, one))
+                    val second = checkNotNull(history.find(main.id, url, two))
+                    val theirs = checkNotNull(history.find(other.id, url, one))
+                    try {
+                        check(history.setCompleted(first, true))
+                        check(history.list(main.id) == listOf(second))
+                        val marked = history.list(main.id, unfinishedOnly = false).first()
+                        check(marked.canRestore && marked.updated > second.updated)
+                        check(marked == first.copy(completed = true, updated = marked.updated))
+                        val reopened = WatchHistory(context, databaseName)
+                        try {
+                            check(reopened.find(main.id, url, one) == marked)
+                            check(reopened.setCompleted(marked, false))
+                        } finally { reopened.close() }
+                        val restored = history.list(main.id).first()
+                        check(restored.updated > marked.updated && !restored.canRestore)
+                        check(restored == first.copy(updated = restored.updated))
+                        check(!history.setCompleted(first, true) && !history.removeIfCurrent(first))
+                        check(history.removeIfCurrent(restored))
+                        check(!history.removeIfCurrent(restored) && !history.setCompleted(restored, true))
+                        check(history.list(main.id, unfinishedOnly = false) == listOf(second))
+                        check(history.find(other.id, url, one) == theirs)
+                    } finally {
+                        history.clear(main.id)
+                        history.remove(other.id, theirs.id)
+                    }
+                }
+                test("watch_stale_actions_cannot_change_newer_playback") {
+                    val url = "$page?case=stale"
+                    val provider = WatchHistory(context, databaseName)
+                    try {
+                        provider.save(main.id, "Фильм", url, 100_000, 1_800_000)
+                        val stale = checkNotNull(history.find(main.id, url))
+                        provider.save(main.id, "Фильм", url, 350_000, 1_800_000)
+                        val fresh = checkNotNull(history.find(main.id, url))
+                        check(fresh.updated > stale.updated)
+                        check(!history.setCompleted(stale, true) && !history.removeIfCurrent(stale))
+                        check(history.find(main.id, url) == fresh)
+                        check(history.setCompleted(fresh, true))
+                        val marked = checkNotNull(history.find(main.id, url))
+                        provider.save(main.id, "Фильм", url, 450_000, 1_800_000)
+                        check(!history.setCompleted(marked, false) && !history.removeIfCurrent(marked))
+                        check(history.list(main.id).single().position == 450_000L)
+                    } finally {
+                        provider.close()
+                        history.clear(main.id)
+                    }
+                }
+                test("watch_finished_records_allow_replay_without_a_broken_resume_card") {
+                    val url = "$page?case=end"
+                    try {
+                        for ((position, duration) in listOf(300_000L to 300_000L, 299_000L to 300_000L,
+                            270_000L to 300_000L, 1_746_000L to 1_800_000L, 4_000L to 4_000L)) {
+                            history.save(main.id, "Фильм", url, position, duration, ended = position == duration)
+                            val finished = checkNotNull(history.find(main.id, url))
+                            check(finished.completed && !finished.canRestore)
+                            check(!history.setCompleted(finished, false) && history.list(main.id).isEmpty())
+                            check(history.find(main.id, url) == finished)
+                        }
+                        // A new playback from the beginning creates a normal bookmark again.
+                        history.save(main.id, "Фильм", url, 10_000, 300_000)
+                        check(history.list(main.id).single().position == 10_000L)
+                    } finally { history.clear(main.id) }
+                }
                 test("watch_validation_and_bounded_retention") {
                     check(!WatchHistory.validPage("javascript:alert(1)"))
                     check(!WatchHistory.validPage("file:///data/secret"))
@@ -252,7 +323,10 @@ object StoreSelfCheck {
                     try { history.save(main.id,"Неверный прогресс",page,2_000,1_000) } catch (_: IllegalArgumentException) { rejected=true }
                     check(rejected)
                     for (n in 0..205) history.save(main.id,"Видео $n","https://example.org/watch/$n",20_000,300_000)
-                    check(history.list(main.id,limit=200).size == 200)
+                    val latest = history.list(main.id, unfinishedOnly = false, limit = 200)
+                    check(latest.map { it.title } == (205 downTo 6).map { "Видео $it" })
+                    check(history.list(main.id, limit = 500) == latest)
+                    check(history.list(main.id) == latest.take(12))
                     val id=history.list(other.id).single().id
                     history.remove(other.id,id)
                     check(history.list(other.id).isEmpty() && history.list(main.id,limit=200).size == 200)

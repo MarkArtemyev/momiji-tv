@@ -45,6 +45,8 @@ import app.momiji.home.data.AppCatalog
 import app.momiji.home.data.HomeStore
 import app.momiji.home.data.StoreSelfCheck
 import app.momiji.home.data.OwnedAssets
+import app.momiji.home.media.CinemaLibrary
+import app.momiji.home.media.CinemaLibrary.Section
 import app.momiji.home.media.MediaRepository
 import app.momiji.home.media.WatchHistory
 import app.momiji.home.media.WatchRecord
@@ -72,7 +74,7 @@ import java.util.concurrent.Future
 import java.util.concurrent.ThreadPoolExecutor
 
 class HomeActivity : Activity() {
-    private enum class Page { HOME, APPS, GAMES }
+    private enum class Page { HOME, CINEMA, APPS, GAMES }
     private lateinit var store: HomeStore
     private lateinit var catalog: AppCatalog
     private lateinit var media: MediaRepository
@@ -83,7 +85,12 @@ class HomeActivity : Activity() {
     private lateinit var backdrop: HomeBackdrop
     private lateinit var customize: CustomizeDialogs
     private lateinit var history: WatchHistory
-    private var watchRecords = emptyList<WatchRecord>()
+    private var library = CinemaLibrary("", emptyList())
+    private var movieSection = Section.ALL
+    private var movieQuery = ""
+    private var historyJob: Future<*>? = null
+    private var historyLoading = true
+    private var historyFailed = false
     private lateinit var shell: LinearLayout
     private lateinit var header: LinearLayout
     private lateinit var scroll: ScrollView
@@ -234,6 +241,8 @@ class HomeActivity : Activity() {
         if (intent.hasCategory(Intent.CATEGORY_HOME)) {
             page = Page.HOME
             search = ""
+            movieSection = Section.ALL
+            movieQuery = ""
             savedScroll = 0
             savedFocusTag = null
             restoreFocusPending=false
@@ -256,6 +265,8 @@ class HomeActivity : Activity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("uiProfile",store.activeProfile().id)
         outState.putString("page",page.name); outState.putString("search",search.take(120))
+        outState.putString("movieSection",movieSection.name)
+        outState.putString("movieQuery",movieQuery.take(120))
         outState.putString("category",categoryFilter); outState.putInt("gridPage",gridPage)
         outState.putInt("scroll",if (content.childCount>0) scroll.scrollY else savedScroll)
         outState.putString("focus",currentFocus?.tag as? String ?: savedFocusTag)
@@ -275,6 +286,8 @@ class HomeActivity : Activity() {
         if (state.getString("uiProfile") != store.activeProfile().id) return
         page=runCatching { Page.valueOf(state.getString("page").orEmpty()) }.getOrDefault(Page.HOME)
         search=state.getString("search").orEmpty().take(120)
+        movieSection=runCatching { Section.valueOf(state.getString("movieSection").orEmpty()) }.getOrDefault(Section.ALL)
+        movieQuery=state.getString("movieQuery").orEmpty().take(120)
         categoryFilter=state.getString("category")?.take(80)
         gridPage=state.getInt("gridPage").coerceIn(0,10000)
         savedScroll=state.getInt("scroll").coerceIn(0,100000)
@@ -353,7 +366,36 @@ class HomeActivity : Activity() {
         cancelLoads()
         val generation = ++loadVersion
         val profileId = store.activeProfile().id
-        render(true)
+        val switched = library.profileId.isNotEmpty() && library.profileId != profileId
+        if (switched) {
+            movieSection = Section.ALL
+            movieQuery = ""
+            search = ""
+            categoryFilter = null
+            gridPage = 0
+            savedScroll = 0
+            savedFocusTag = null
+            restoreFocusPending = false
+        }
+        if (profileId != library.profileId) library = CinemaLibrary(profileId, emptyList())
+        historyLoading = true
+        historyFailed = false
+        render(!switched)
+        // Local bookmarks should not wait for third-party TV providers.
+        historyJob = io.submit {
+            val loaded = runCatching {
+                CinemaLibrary(profileId, history.list(profileId, unfinishedOnly = false, limit = 200))
+            }.getOrNull()
+            main.post {
+                if (!isCurrent(generation, profileId)) return@post
+                historyFailed = loaded == null
+                historyLoading = false
+                val changed = loaded?.recent != library.recent
+                library = loaded ?: CinemaLibrary(profileId, emptyList())
+                if (changed || restoreFocusPending || page == Page.CINEMA || search.isNotEmpty()) render(true)
+                else reportCinemaReady()
+            }
+        }
         appJob = io.submit {
             val foundApps = runCatching { catalog.loadApps() }.getOrDefault(emptyList())
             val foundInputs = runCatching { catalog.inputs() }.getOrDefault(emptyList())
@@ -367,20 +409,20 @@ class HomeActivity : Activity() {
                 inputs = foundInputs
                 loading = false
                 val seeded = seedFavorites(profileId)
-                if (changed || seeded || restoreFocusPending) render(!firstApps)
+                if (changed || seeded || restoreFocusPending) render(!firstApps || page != Page.HOME)
+                else reportCinemaReady()
             }
         }
         feedJob = io.submit {
             val foundFeeds = runCatching { media.load(if (store.performanceMode == PerformanceMode.LITE) 8 else 12) }
                 .getOrDefault(emptyList())
-            val watched = runCatching { history.list(profileId, limit = 12) }.getOrDefault(emptyList())
             main.post {
                 if (!isCurrent(generation, profileId)) return@post
-                val changed = foundFeeds != feeds || watched != watchRecords
+                val changed = foundFeeds != feeds
                 feeds = foundFeeds
-                watchRecords = watched
                 feedsLoading=false
                 if (changed || restoreFocusPending) render(true)
+                else reportCinemaReady()
             }
         }
     }
@@ -388,6 +430,7 @@ class HomeActivity : Activity() {
     private fun cancelLoads() {
         appJob?.cancel(true)
         feedJob?.cancel(true)
+        historyJob?.cancel(true)
         (io as? ThreadPoolExecutor)?.purge()
     }
 
@@ -416,6 +459,8 @@ class HomeActivity : Activity() {
     private fun render(preserveFocus: Boolean) {
         if (!::content.isInitialized) return
         val focusedTag = if (preserveFocus || restoreFocusPending) (if (restoreFocusPending) savedFocusTag else currentFocus?.tag as? String ?: savedFocusTag) else null
+        val movieIndex = if (focusedTag?.startsWith("watch:") == true)
+            tiles.filter { it.tag.toString().startsWith("watch:") }.indexOfFirst { it.tag == focusedTag } else -1
         val y = if (!restoreFocusPending && preserveFocus && content.childCount > 0) scroll.scrollY else savedScroll
         renderVersion++
         visibleArtwork.clear()
@@ -433,7 +478,7 @@ class HomeActivity : Activity() {
         currentGames = store.gameApps(profile.id)
         syncAmbient()
         val accent = profile.accent
-        val brand = text("MOMIJI  HOME", 13f, white).apply {
+        val brand = text(if (resources.configuration.screenWidthDp < 850) "MOMIJI" else "MOMIJI  HOME", 13f, white).apply {
             letterSpacing = .14f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             if (winter) {
@@ -446,6 +491,7 @@ class HomeActivity : Activity() {
         }
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
         headerAction(if (!winter && page == Page.HOME) "Домой ·" else "Домой", 72, accent, "nav:home") { changePage(Page.HOME) }
+        headerAction("Кино", 63, accent, "nav:cinema") { changePage(Page.CINEMA) }
         headerAction("Приложения", 102, accent, "nav:apps") { changePage(Page.APPS) }
         headerAction("Игры", 65, accent, "nav:games") { changePage(Page.GAMES) }
         headerAction(profile.name.take(15), 112, accent, "nav:profile") { showProfiles() }
@@ -457,35 +503,77 @@ class HomeActivity : Activity() {
         addHero(profile)
         when (page) {
             Page.HOME -> renderHome(profile)
+            Page.CINEMA -> renderCinema(profile)
             Page.APPS -> renderApps(profile, false)
             Page.GAMES -> renderApps(profile, true)
+        }
+        val home = tiles.first { it.tag == "nav:home" }
+        val cinema = tiles.first { it.tag == "nav:cinema" }
+        home.nextFocusRightId = cinema.id
+        cinema.nextFocusLeftId = home.id
+        val firstApp = tiles.firstOrNull { it.tag.toString().startsWith("app:") }
+        if (page == Page.HOME && firstApp != null) {
+            firstApp.nextFocusUpId = home.id
+            home.nextFocusDownId = firstApp.id
         }
         val focusGeneration=renderVersion
         main.post {
             if (!active || focusGeneration != renderVersion) return@post
-            if (restoreFocusPending && focusedTag!=null && tiles.none { it.tag==focusedTag } && (loading || feedsLoading)) {
+            if (restoreFocusPending && focusedTag!=null && tiles.none { it.tag==focusedTag } && (loading || feedsLoading || historyLoading)) {
                 visibleArtwork.updateSoon(); return@post
             }
-            val target = tiles.firstOrNull { it.tag == focusedTag } ?: tiles.firstOrNull { (it.tag as? String)?.startsWith("app:") == true }
-                ?: tiles.firstOrNull { (it.tag as? String)?.startsWith("media:") == true } ?: tiles.firstOrNull()
+            val movies = tiles.filter { it.tag.toString().startsWith("watch:") }
+            val firstMovie = movies.firstOrNull()
+            val nearby = movies.getOrNull(movieIndex.coerceAtMost(movies.lastIndex))
+            val target = tiles.firstOrNull { it.tag == focusedTag } ?: nearby ?: when (page) {
+                Page.CINEMA -> firstMovie ?: tiles.firstOrNull { it.tag == "cinema:open" }
+                    ?: tiles.firstOrNull { it.tag == "cinema:${movieSection.name}" } ?: cinema
+                Page.APPS -> firstMovie ?: firstApp
+                else -> firstApp ?: firstMovie
+            } ?: tiles.firstOrNull { it.tag.toString().startsWith("media:") } ?: tiles.firstOrNull()
             if (!pointerMode) {
                 if (target?.requestFocus() == true) restoreFocusPending=false
                 scroll.scrollTo(0,if (target?.tag==focusedTag) y.coerceAtLeast(0) else 0)
-            } else { scroll.scrollTo(0, y.coerceAtLeast(0)); if (!loading && !feedsLoading) restoreFocusPending=false }
+                if (target != null && focusedTag?.startsWith("watch:") == true && target in movies) {
+                    target.post {
+                        if (target.isFocused && target.isAttachedToWindow) {
+                            val frame = android.graphics.Rect(0, 0, target.width, target.height)
+                            frame.inset(-dp(5), -dp(5))
+                            target.requestRectangleOnScreen(frame, true)
+                        }
+                    }
+                }
+                reportCinemaReady()
+            } else { scroll.scrollTo(0, y.coerceAtLeast(0)); if (!loading && !feedsLoading && !historyLoading) restoreFocusPending=false }
             visibleArtwork.updateSoon()
         }
+    }
+
+    private fun reportCinemaReady() {
+        if (!BuildConfig.DEBUG || pointerMode || loading || historyLoading || feedsLoading || library.continuing.isEmpty()) return
+        val focus = currentFocus ?: return
+        if (page == Page.HOME && focus === tiles.firstOrNull { it.tag.toString().startsWith("app:") })
+            android.util.Log.d("MomijiCinema", "Home ready")
+        if (page == Page.CINEMA && focus === tiles.firstOrNull { it.tag.toString().startsWith("watch:") })
+            android.util.Log.d("MomijiCinema", "Library ready")
     }
 
     private fun addHero(profile: HomeProfile) {
         val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
         val greeting = when (hour) { in 5..11 -> "Доброе утро"; in 12..16 -> "Добрый день"; in 17..22 -> "Добрый вечер"; else -> "Тихой ночи" }
-        val title = when (page) { Page.HOME -> greeting; Page.APPS -> "Твои приложения"; Page.GAMES -> "Игровая комната" }
+        val title = when (page) { Page.HOME -> greeting; Page.CINEMA -> "Моя коллекция"; Page.APPS -> "Твои приложения"; Page.GAMES -> "Игровая комната" }
         content.addView(text(title, if (winter) 35f else 32f, white).apply {
             typeface = Typeface.create(if (winter) "sans-serif" else "sans-serif-light", Typeface.NORMAL)
         })
         val mode = modeLabel(store.performanceMode)
         val caption = when (page) {
             Page.HOME -> "${SimpleDateFormat("EEEE, d MMMM", Locale("ru")).format(Date())}  ·  $mode  ·  ${networkLabel()}"
+            Page.CINEMA -> when {
+                historyFailed -> "Не удалось загрузить историю просмотра"
+                historyLoading && library.recent.isEmpty() -> "Загружаем историю просмотра…"
+                library.recent.isEmpty() -> "Здесь появятся фильмы и серии из плеера Momiji"
+                else -> "${profile.name}  ·  В процессе ${library.continuing.size}  ·  Просмотрено ${library.watched.size}"
+            }
             Page.APPS -> if (search.isEmpty()) "${categoryFilter?.let { id -> store.categories(profile.id).firstOrNull { it.id == id }?.name } ?: "Все приложения"}  ·  Удерживай OK для настройки карточки" else "Поиск: $search"
             Page.GAMES -> "Игры и быстрый запуск  ·  Фон Momiji приостанавливается во время игры"
         }
@@ -502,29 +590,8 @@ class HomeActivity : Activity() {
             Triple("Все приложения", "Выбери и закрепи любимые", { changePage(Page.APPS) })
         ), profile)
 
-        val watching = watchRecords.filter { it.profileId == profile.id }
-        if (watching.isNotEmpty()) {
-            val row = newRow("Продолжить в Momiji · ${profile.name}")
-            watching.forEach { record ->
-                val position = timeLabel(record.position)
-                val duration = timeLabel(record.duration)
-                val times = if (winter) "$position / $duration" else "$position / $duration  ·  Momiji"
-                val tile = makeTile(record.title, times, "media", profile.accent,"watch:${record.id}")
-                tile.progress = (record.position.toFloat()/record.duration.coerceAtLeast(1)).coerceIn(0f,1f)
-                if (!winter) tile.badge = "MOMIJI"
-                tile.setOnClickListener {
-                    launchIntent(Intent(Intent.ACTION_VIEW, Uri.parse(record.page)).setPackage("app.momiji.tv")
-                        .putExtra("momiji_continue", true).putExtra("momiji_content", record.contentId))
-                }
-                tile.setOnLongClickListener {
-                    AlertDialog.Builder(this).setTitle(record.title).setItems(arrayOf("Открыть страницу", "Убрать из продолжения")) { _, which ->
-                        if (which == 0) launchIntent(Intent(Intent.ACTION_VIEW,Uri.parse(record.page)).setPackage("app.momiji.tv"))
-                        else { io.submit { history.remove(record.profileId,record.id); main.post { if (active) refresh() } } }
-                    }.setNegativeButton("Закрыть",null).show(); true
-                }
-                row.addView(tile,rowParams(202,116))
-            }
-        }
+        if (library.profileId == profile.id && library.continuing.isNotEmpty())
+            watchRow("Продолжить просмотр", library.continuing.take(12), profile)
 
         store.categories(profile.id).forEach { category ->
             val entries = category.appKeys.mapNotNull { available[it] }
@@ -556,7 +623,7 @@ class HomeActivity : Activity() {
         if (recent.isNotEmpty() && currentLayout.showRecent) appRow("Недавно открывали · ${profile.name}", recent, profile)
         if (currentLayout.showServices) feeds.filter { it.key != "watch_next" }.take(4).forEach { mediaRow(it, profile) }
         if (!media.hasTvPermission() && currentLayout.showServices) actionRow("Твой контент", listOf(
-            Triple("Добавить карточки", "Продолжение и ряды сервисов", { requestTvCards() })
+            Triple("Карточки ТВ", "Из приложений", { requestTvCards() })
         ), profile)
         val games = available.values.filter { isGame(it) }
         if (games.isNotEmpty()) appRow("Можно поиграть", games.take(8), profile)
@@ -570,10 +637,172 @@ class HomeActivity : Activity() {
             }
         }
         actionRow("Под рукой", listOf(
-            Triple("Профили", "Своё избранное и недавние", { showProfiles() }),
+            Triple("Профили", "История и избранное", { showProfiles() }),
             Triple("Оформление", modeLabel(store.performanceMode), { showSettings() }),
-            Triple("Поиск", "Приложения и доступный контент", { showSearch() })
+            Triple("Поиск", "Приложения и кино", { showSearch() })
         ), profile)
+    }
+
+    private fun movieWidth(): Int {
+        val screen = resources.displayMetrics.widthPixels
+        return if (winter && page != Page.APPS) (screen * .70f).toInt() - dp(48) else screen - dp(88)
+    }
+
+    private fun movieColumns() = ((movieWidth() + dp(16)) / dp(240)).coerceIn(1, 5)
+    private fun movieHeight() = dp(if (currentLayout.largeText) 122 else 110)
+
+    private fun watchRow(title: String, movies: List<CinemaLibrary.Item>, profile: HomeProfile) {
+        val row = newRow(title)
+        val columns = movieColumns()
+        val width = (movieWidth() - dp(16) * (columns - 1)) / columns
+        movies.forEach { item ->
+            row.addView(watchTile(item, profile), LinearLayout.LayoutParams(width, movieHeight()).apply { rightMargin = dp(16) })
+        }
+    }
+
+    private fun watchTile(item: CinemaLibrary.Item, profile: HomeProfile): HomeTileView {
+        val record = item.record
+        return makeTile(record.title, item.subtitle, "watch", profile.accent, "watch:${record.id}").apply {
+            progress = item.progress
+            completed = record.completed
+            badge = item.site
+            setOnClickListener { openWatch(record, true) }
+            setOnLongClickListener { showWatchMenu(record); true }
+        }
+    }
+
+    private fun openWatch(record: WatchRecord, resume: Boolean) {
+        if (store.activeProfile().id != record.profileId) return
+        val request = Intent(Intent.ACTION_VIEW, Uri.parse(record.page)).setPackage("app.momiji.tv")
+        if (resume) request.putExtra("momiji_continue", true).putExtra("momiji_content", record.contentId)
+        launchIntent(request)
+    }
+
+    private fun showWatchMenu(record: WatchRecord) {
+        if (store.activeProfile().id != record.profileId) return
+        val actions = mutableListOf<Pair<String, () -> Unit>>()
+        if (!record.completed || record.canRestore) {
+            val label = if (record.completed) "Вернуть в продолжение" else "Отметить просмотренным"
+            actions.add(label to { editWatch(record, remove = false) })
+        }
+        actions.add("Открыть страницу" to { openWatch(record, false) })
+        actions.add("Удалить из истории" to {
+            val dialog = AlertDialog.Builder(this).setTitle("Удалить из истории?")
+                .setMessage("Позиция просмотра «${record.title}» будет удалена из этого профиля.")
+                .setPositiveButton("Удалить") { _, _ -> editWatch(record, remove = true) }
+                .setNegativeButton("Отмена", null).show()
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus()
+            Unit
+        })
+        AlertDialog.Builder(this).setTitle(record.title)
+            .setItems(actions.map { it.first }.toTypedArray()) { _, which -> actions[which].second() }
+            .setNegativeButton("Закрыть", null).show()
+    }
+
+    private fun editWatch(record: WatchRecord, remove: Boolean) {
+        if (store.activeProfile().id != record.profileId) return
+        io.submit {
+            val updated = runCatching {
+                if (remove) history.removeIfCurrent(record) else history.setCompleted(record, !record.completed)
+            }.getOrNull()
+            main.post {
+                if (!active || store.activeProfile().id != record.profileId) return@post
+                when (updated) {
+                    null -> toast("Не удалось изменить историю просмотра")
+                    false -> toast("Запись уже изменилась. История обновлена")
+                    true -> toast(when {
+                        remove -> "Запись удалена"
+                        record.completed -> "Можно продолжить с прежнего места"
+                        else -> "Перенесено в просмотренные"
+                    })
+                }
+                refresh()
+            }
+        }
+    }
+
+    private fun filterMovies(section: Section = movieSection, query: String = movieQuery) {
+        movieSection = section
+        movieQuery = query
+        gridPage = 0
+        savedScroll = 0
+        savedFocusTag = null
+        restoreFocusPending = false
+        render(false)
+    }
+
+    private fun renderCinema(profile: HomeProfile) {
+        if (library.profileId != profile.id) return
+        if (library.recent.isEmpty()) {
+            if (historyLoading) return
+            val browser = apps.firstOrNull { it.packageName == "app.momiji.tv" && it.key !in store.hiddenApps(profile.id) }
+            if (!historyFailed && browser == null) {
+                if (!loading) content.addView(text("Для просмотра нужен доступ к Momiji Browser.", 15f, white))
+                return
+            }
+            val label = if (historyFailed) "Повторить" else "Открыть браузер"
+            val tile = makeTile(label, "", "action", profile.accent, "cinema:open")
+            tile.setOnClickListener {
+                if (historyFailed) refresh()
+                else if (browser != null && catalog.launch(browser)) store.recordLaunch(profile.id, browser)
+                else toast("Не удалось открыть Momiji Browser")
+            }
+            newRow(null).addView(tile, rowParams(168, 40))
+            return
+        }
+
+        val filters = newRow(null)
+        fun control(label: String, key: String, width: Int, selected: Boolean = false, action: () -> Unit) {
+            val tile = makeTile(label, "", "action", profile.accent, "cinema:$key")
+            tile.isSelected = selected
+            tile.setOnClickListener { action() }
+            filters.addView(tile, rowParams(width, 36))
+        }
+        for (section in Section.entries) {
+            control(section.title, section.name, if (section == Section.ALL) 60 else 124, section == movieSection) {
+                filterMovies(section)
+            }
+        }
+        control("Поиск", "search", 80, movieQuery.isNotEmpty()) { showSearch() }
+        if (movieQuery.isNotEmpty()) control("Сбросить", "clear", 96) { filterMovies(query = "") }
+        val matches = library.find(movieSection, movieQuery)
+        if (movieQuery.isNotEmpty()) {
+            content.addView(text("Найдено ${matches.size}  ·  $movieQuery", 15f, white).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(movieWidth(), -2).apply { bottomMargin = dp(14) })
+        }
+        if (matches.isEmpty()) {
+            val message = when {
+                movieQuery.isNotEmpty() -> "Попробуй другое название или сайт"
+                movieSection == Section.WATCHED -> "Пока нет просмотренных фильмов и серий"
+                else -> "Все фильмы и серии просмотрены"
+            }
+            content.addView(text(message, 16f, white))
+            return
+        }
+        val columns = movieColumns()
+        val cardWidth = (movieWidth() - dp(16) * (columns - 1)) / columns
+        val pageSize = columns * 4
+        val pages = (matches.size + pageSize - 1) / pageSize
+        gridPage = gridPage.coerceIn(0, pages - 1)
+        val grid = GridLayout(this).apply { columnCount = columns; clipChildren = false; clipToPadding = false }
+        matches.drop(gridPage * pageSize).take(pageSize).forEachIndexed { index, item ->
+            grid.addView(watchTile(item, profile), GridLayout.LayoutParams().apply {
+                width = cardWidth
+                height = movieHeight()
+                columnSpec = GridLayout.spec(index % columns)
+                rowSpec = GridLayout.spec(index / columns)
+                rightMargin = if (index % columns == columns - 1) 0 else dp(16)
+                bottomMargin = dp(14)
+            })
+        }
+        content.addView(grid, LinearLayout.LayoutParams(-1, -2))
+        if (pages > 1) actionRow("Страница ${gridPage + 1} из $pages", listOf(
+            Triple("Назад", "Предыдущая страница", { gridPage = (gridPage - 1 + pages) % pages; render(false) }),
+            Triple("Вперёд", "Следующая страница", { gridPage = (gridPage + 1) % pages; render(false) })
+        ), profile)
+        content.addView(text("Удерживай OK на карточке, чтобы открыть меню", 13f, muted))
     }
 
     private fun renderApps(profile: HomeProfile, gamesOnly: Boolean) {
@@ -583,8 +812,8 @@ class HomeActivity : Activity() {
             (category == null || it.key in category.appKeys) &&
             (search.isEmpty() || (currentAliases[it.key] ?: it.label).contains(search, true) || it.label.contains(search, true)) }
         if (!gamesOnly) actionRow(null, listOf(
-            Triple("Найти", if (search.isEmpty()) "Приложения и карточки" else "Изменить запрос", { showSearch() }),
-            Triple("Голосом", "Через распознавание Android", { voiceSearch() }),
+            Triple("Найти", if (search.isEmpty()) "Приложения и кино" else "Изменить запрос", { showSearch() }),
+            Triple("Голосом", "Поиск через Android", { voiceSearch() }),
             Triple("Категории", "Свои ряды приложений", { customize.categories() })
         ), profile)
         if (gamesOnly) {
@@ -596,7 +825,13 @@ class HomeActivity : Activity() {
                 Triple("Режим экрана", modeLabel(store.performanceMode), { showPerformance() })
             ), profile)
         }
-        if (visible.isEmpty()) {
+        val searching = !gamesOnly && search.isNotBlank()
+        val movies = if (searching && library.profileId == profile.id) library.find(query = search) else emptyList()
+        if (movies.isNotEmpty()) watchRow("Кино в Momiji", movies.take(12), profile)
+        val matchingFeeds = if (searching) feeds.map { section ->
+            section.copy(cards = section.cards.filter { it.title.contains(search,true) || it.subtitle.contains(search,true) })
+        }.filter { it.cards.isNotEmpty() }.take(5) else emptyList()
+        if (visible.isEmpty() && movies.isEmpty() && matchingFeeds.isEmpty() && !(searching && (historyLoading || feedsLoading))) {
             content.addView(text(if (loading) "Загружаем приложения…" else if (gamesOnly) "Установленные игры появятся здесь" else "Ничего не найдено", 19f, white))
         }
         val widthDp = resources.displayMetrics.widthPixels / resources.displayMetrics.density
@@ -622,9 +857,7 @@ class HomeActivity : Activity() {
             Triple("Назад", "Предыдущие приложения", { gridPage = (gridPage-1+pages)%pages; savedScroll=0; render(false) }),
             Triple("Вперёд", "Следующие приложения", { gridPage = (gridPage+1)%pages; savedScroll=0; render(false) })
         ), profile)
-        if (search.isNotBlank() && !gamesOnly) feeds.map { section ->
-            section.copy(cards = section.cards.filter { it.title.contains(search,true) || it.subtitle.contains(search,true) })
-        }.filter { it.cards.isNotEmpty() }.take(5).forEach { mediaRow(it, profile) }
+        matchingFeeds.forEach { mediaRow(it, profile) }
     }
 
     private fun appRow(title: String, entries: List<AppEntry>, profile: HomeProfile) {
@@ -695,7 +928,7 @@ class HomeActivity : Activity() {
         if (title != null) sectionTitle(title)
         // Leave the fox and the lantern unobstructed on the winter home screen.
         // The full app and game grids still span the entire TV.
-        val scene = winter && page == Page.HOME
+        val scene = winter && (page == Page.HOME || page == Page.CINEMA)
         val inset = dp(if (scene) 8 else 5)
         val viewport = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -742,13 +975,15 @@ class HomeActivity : Activity() {
 
     private fun headerAction(label: String, width: Int, tint: Int, tag: String, action: () -> Unit) {
         val tile = makeTile(label, "", "action", tint, tag)
-        if (winter) tile.isSelected = tag == "nav:${page.name.lowercase(Locale.ROOT)}"
+        tile.isSelected = tag == "nav:${page.name.lowercase(Locale.ROOT)}"
         tile.setOnClickListener { action() }
         header.addView(tile, LinearLayout.LayoutParams(dp(width), dp(36)).apply { leftMargin = dp(5) })
     }
 
     private fun changePage(value: Page) {
         restoreFocusPending=false
+        movieQuery = ""
+        movieSection = Section.ALL
         page = value
         gridPage = 0
         categoryFilter = null
@@ -852,7 +1087,7 @@ class HomeActivity : Activity() {
                 0 -> editProfileName(profile.id)
                 1 -> { store.clearHistory(profile.id); render(true) }
                 2 -> AlertDialog.Builder(this).setTitle("Удалить ${profile.name}?")
-                    .setMessage("Избранное и недавние запуски этого профиля будут удалены.")
+                    .setMessage("Избранное, недавние запуски и история просмотра этого профиля будут удалены.")
                     .setPositiveButton("Удалить") { _, _ ->
                         val oldIcons=store.icons(profile.id).values.toList()
                         if (store.deleteProfile(profile.id)) {
@@ -861,10 +1096,10 @@ class HomeActivity : Activity() {
                         } else toast("Нужно оставить хотя бы один профиль")
                     }.setNegativeButton("Отмена", null).show()
                 3 -> AlertDialog.Builder(this).setTitle("Локальные профили")
-                    .setMessage("У каждого профиля свои категории, оформление, избранное, скрытые приложения, запуски и просмотр в нативном плеере Momiji Browser 0.2.2+. Чтобы продолжить видео, открой его страницу и запусти нативный плеер. Аккаунты YouTube, Кинопоиска и других сервисов выбираются внутри сервисов; их карточки могут быть общими.")
+                    .setMessage("У каждого профиля свои категории, оформление, избранное, скрытые приложения и коллекция кино. Чтобы продолжить просмотр, выбери карточку и запусти «Видеоплеер» в браузере. Аккаунты сторонних сервисов выбираются в самих приложениях. Их карточки могут быть общими.")
                     .setPositiveButton("Понятно", null).show()
                 4 -> AlertDialog.Builder(this).setTitle("Очистить просмотр · ${profile.name}?")
-                    .setMessage("Сохранённые позиции видео Momiji этого профиля будут удалены.")
+                    .setMessage("Из коллекции этого профиля будут удалены все фильмы, серии и позиции просмотра.")
                     .setPositiveButton("Очистить") { _, _ -> io.submit { history.clear(profile.id); main.post { if (active) refresh() } } }
                     .setNegativeButton("Отмена",null).show()
             }
@@ -903,7 +1138,7 @@ class HomeActivity : Activity() {
                     }
                 }
                 14 -> AlertDialog.Builder(this).setTitle("Momiji Home ${BuildConfig.VERSION_NAME}")
-                    .setMessage("Твой главный экран: категории, оформление карточек, профили, избранное, раздельный просмотр в нативном плеере Momiji Browser 0.2.2+, доступные карточки сервисов и медиапульт.\n\nУдерживай OK на приложении для настройки. Поиск: кнопка Search или Ctrl+F. Меню: кнопка Menu. При запуске игры фоновые загрузки и оформление Momiji останавливаются.\n\nЛокальные профили Momiji не переключают аккаунты других сервисов.")
+                    .setMessage("Выбери «Кино», чтобы найти фильм или серию из плеера Momiji. Удерживай OK на карточке для управления историей или на приложении для его настройки.\n\nSearch или Ctrl+F открывает поиск, Menu — настройки. При запуске игры фоновые загрузки и оформление Momiji останавливаются.\n\nЛокальные профили Momiji не переключают аккаунты других сервисов.")
                     .setPositiveButton("Хорошо", null).show()
                 15 -> showDeviceInfo()
                 16 -> showAmbientSettings()
@@ -1062,13 +1297,30 @@ class HomeActivity : Activity() {
     }
 
     private fun showSearch() {
-        val input = EditText(this).apply { setSingleLine(true); hint = "Приложение или доступный контент"; setText(search); filters = arrayOf(InputFilter.LengthFilter(120)) }
+        val movies = page == Page.CINEMA
+        val input = EditText(this).apply {
+            setSingleLine(true)
+            hint = if (movies) "Название фильма, серии или сайт" else "Приложение, фильм или сайт"
+            filters = arrayOf(InputFilter.LengthFilter(120))
+            setText(if (movies) movieQuery else search)
+            setSelection(text.length)
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+        }
         val box = FrameLayout(this).apply { setPadding(dp(24), dp(8), dp(24), dp(8)); addView(input) }
-        AlertDialog.Builder(this).setTitle("Найти на своём экране").setView(box)
+        val dialog = AlertDialog.Builder(this).setTitle(if (movies) "Поиск в коллекции" else "Найти на своём экране").setView(box)
             .setPositiveButton("Найти") { _, _ -> applySearch(input.text.toString()) }
-            .setNeutralButton("Все") { _, _ -> search = ""; changePage(Page.APPS) }.setNegativeButton("Отмена", null).show()
+            .setNeutralButton("Сбросить") { _, _ -> applySearch("") }.setNegativeButton("Отмена", null).show()
+        input.setOnEditorActionListener { _, action, _ ->
+            if (action != android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) false
+            else { dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick(); true }
+        }
+        input.requestFocus()
     }
     private fun applySearch(query: String) {
+        if (page == Page.CINEMA) {
+            filterMovies(query = query.trim().take(120))
+            return
+        }
         search = query.trim().take(120); categoryFilter = null; gridPage = 0
         page = Page.APPS; savedScroll = 0; render(false)
     }
@@ -1438,6 +1690,8 @@ class HomeActivity : Activity() {
 
     override fun onBackPressed() {
         when {
+            page == Page.CINEMA && movieQuery.isNotEmpty() -> filterMovies(query = "")
+            page == Page.CINEMA && movieSection != Section.ALL -> filterMovies(Section.ALL)
             page != Page.HOME -> changePage(Page.HOME)
             scroll.scrollY > dp(20) -> scroll.smoothScrollTo(0, 0)
             else -> super.onBackPressed()
@@ -1468,11 +1722,6 @@ class HomeActivity : Activity() {
     private fun text(value: String, size: Float, color: Int) = TextView(this).apply {
         text = value; textSize = size; setTextColor(color); includeFontPadding = false
         if (winter) setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), 0xdd071327.toInt())
-    }
-    private fun timeLabel(ms: Long): String {
-        val seconds=(ms/1000).coerceAtLeast(0)
-        return if (seconds >= 3600) "%d:%02d:%02d".format(seconds/3600,(seconds/60)%60,seconds%60)
-        else "%d:%02d".format(seconds/60,seconds%60)
     }
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density + .5f).toInt()
     private fun rowParams(width: Int, height: Int) = LinearLayout.LayoutParams(dp(width), dp(height)).apply { rightMargin = dp(12) }

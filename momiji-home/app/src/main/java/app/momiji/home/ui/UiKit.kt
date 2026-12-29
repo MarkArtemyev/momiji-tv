@@ -3,6 +3,7 @@ package app.momiji.home.ui
 import android.content.Context
 import android.graphics.*
 import android.net.Uri
+import android.text.StaticLayout
 import android.text.TextUtils
 import android.text.TextPaint
 import android.view.MotionEvent
@@ -186,6 +187,7 @@ class HomeTileView(context: Context, private val winter: Boolean = false) : View
     private var displayTitle = ""
     private var displaySubtitle = ""
     private var badgeWidth = 0f
+    private var watchCard: WatchCard? = null
     var title: String = ""
         set(value) { field = value; updateText(); updateDescription(); invalidate() }
     var subtitle: String = ""
@@ -193,7 +195,7 @@ class HomeTileView(context: Context, private val winter: Boolean = false) : View
     var accent: Int = HomePalette.AMBER
         set(value) { field = value; progressPaint.color = value; invalidate() }
     var kind: String = "app"
-        set(value) { field = value; updateText(); invalidate() }
+        set(value) { field = value; updateText(); updateDescription(); invalidate() }
     var performanceMode: PerformanceMode = PerformanceMode.BALANCED
         set(value) { field = value; updateHighlight() }
     var roundCards: Boolean = true
@@ -206,8 +208,19 @@ class HomeTileView(context: Context, private val winter: Boolean = false) : View
         set(value) { field = value; updateText(); invalidate() }
     var progress: Float = 0f
         set(value) { field = value.takeIf { it.isFinite() }?.coerceIn(0f,1f) ?: 0f; invalidate() }
+    var completed: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (kind == "watch") { updateText(); updateDescription(); invalidate() }
+        }
     var badge: String = ""
-        set(value) { field = value; badgeWidth = badgePaint.measureText(value) + dp(14f); invalidate() }
+        set(value) {
+            field = value
+            badgeWidth = badgePaint.measureText(value) + dp(14f)
+            if (kind == "watch") { updateText(); updateDescription() }
+            invalidate()
+        }
 
     init {
         if (winter) {
@@ -255,10 +268,29 @@ class HomeTileView(context: Context, private val winter: Boolean = false) : View
         translationZ = if (highlighted) dp(2f) else 0f
         invalidate()
     }
-    private fun updateDescription() { contentDescription = if (subtitle.isBlank()) title else "$title, $subtitle" }
+    private val watchSubtitle: String
+        get() = subtitle.ifBlank { if (completed) "Просмотрено" else "Продолжить" }
+
+    override fun getAccessibilityClassName(): CharSequence =
+        if (kind == "watch") android.widget.Button::class.java.name else super.getAccessibilityClassName()
+
+    private fun updateDescription() {
+        contentDescription = when {
+            kind == "watch" -> listOf(title, badge, watchSubtitle).filter { it.isNotBlank() }.joinToString(", ")
+            subtitle.isBlank() -> title
+            else -> "$title, $subtitle"
+        }
+    }
     private fun updateText() {
         titlePaint.typeface = Typeface.create(fontFamily,Typeface.NORMAL)
         subPaint.typeface = Typeface.create(if (fontFamily == "sans-serif-medium") "sans-serif" else fontFamily,Typeface.NORMAL)
+        if (kind == "watch") {
+            if (width > 0 && height > 0) {
+                val card = watchCard ?: WatchCard().also { watchCard = it }
+                card.update()
+            }
+            return
+        }
         titlePaint.textSize = dp((if (kind == "action" && height <= dp(44f)) 12f else 15f) * if (largeText) 1.12f else 1f)
         subPaint.textSize = dp(if (largeText) 11.5f else 10.5f)
         val available = (width - dp(if (kind == "action" && height <= dp(44f)) 16f else 28f)).coerceAtLeast(0f)
@@ -305,6 +337,19 @@ class HomeTileView(context: Context, private val winter: Boolean = false) : View
         super.onDraw(canvas)
         val save = canvas.save()
         canvas.clipPath(cardPath)
+        if (kind == "watch") watchCard?.draw(canvas) else drawTile(canvas)
+        canvas.restoreToCount(save)
+        stroke.color = when {
+            highlighted && winter -> HomePalette.SNOW
+            highlighted -> accent
+            isSelected -> accent
+            winter -> 0x51c1ddff
+            else -> 0x50494f59
+        }
+        stroke.strokeWidth = dp(if (highlighted && winter) 3f else if (highlighted) 2.4f else .8f)
+        canvas.drawPath(borderPath,stroke)
+    }
+    private fun drawTile(canvas: Canvas) {
         val action = kind == "action" || kind == "input"
         val light = winter && action && highlighted
         canvas.drawRect(bounds,if (light) focusFill else fill)
@@ -346,17 +391,102 @@ class HomeTileView(context: Context, private val winter: Boolean = false) : View
             canvas.drawRoundRect(start,height-dp(8f),end,height-dp(5f),radius,radius,progressTrack)
             canvas.drawRoundRect(start,height-dp(8f),start+(end-start)*progress,height-dp(5f),radius,radius,progressPaint)
         } else if (progress > 0f) canvas.drawRect(0f,height-dp(3f),width*progress,height.toFloat(),progressPaint)
-        canvas.restoreToCount(save)
-        stroke.color = when {
-            highlighted && winter -> HomePalette.SNOW
-            highlighted -> accent
-            winter && isSelected -> accent
-            winter -> 0x51c1ddff
-            else -> 0x50494f59
-        }
-        stroke.strokeWidth = dp(if (highlighted && winter) 3f else if (highlighted) 2.4f else .8f)
-        canvas.drawPath(borderPath,stroke)
     }
+
+    /** Text and paths are prepared on binding or resize, never on a focus animation frame. */
+    private inner class WatchCard {
+        private val inset = dp(14f)
+        private val headerY = dp(19f)
+        private val siteX = inset + dp(27f)
+        private val heading = TextPaint(Paint.ANTI_ALIAS_FLAG)
+        private val detail = TextPaint(Paint.ANTI_ALIAS_FLAG)
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val panel = Paint()
+        private val symbol = Path()
+        private lateinit var lines: StaticLayout
+        private var site = ""
+        private var time = ""
+        private var titleY = 0f
+        private var baselineOffset = 0f
+
+        fun update() {
+            panel.shader = LinearGradient(0f, 0f, width.toFloat(), height.toFloat(),
+                if (winter) 0xff244668.toInt() else 0xff34373d.toInt(),
+                if (winter) 0xff0c1c33.toInt() else 0xff181b21.toInt(), Shader.TileMode.CLAMP)
+            val available = (width - inset * 2).toInt().coerceAtLeast(1)
+            detail.typeface = subPaint.typeface
+            detail.textSize = dp(if (largeText) 14f else 12.5f)
+            baselineOffset = -(detail.ascent() + detail.descent()) / 2
+            site = TextUtils.ellipsize(badge, detail, (width - inset - siteX).coerceAtLeast(0f), TextUtils.TruncateAt.MIDDLE).toString()
+            time = TextUtils.ellipsize(watchSubtitle, detail, available.toFloat(), TextUtils.TruncateAt.END).toString()
+
+            val text = title.replace('\n', ' ').replace('\r', ' ')
+            val titleHeight = height - dp(67f)
+            heading.typeface = titlePaint.typeface
+            for (size in (if (largeText) 18 downTo 16 else 16 downTo 14)) {
+                heading.textSize = dp(size.toFloat())
+                lines = StaticLayout.Builder.obtain(text, 0, text.length, heading, available)
+                    .setIncludePad(false).setMaxLines(2).setEllipsize(TextUtils.TruncateAt.END).build()
+                if (lines.height <= titleHeight && lines.getEllipsisCount(lines.lineCount - 1) == 0) break
+            }
+            titleY = dp(31f) + (titleHeight - lines.height) / 2
+
+            val cx = inset + dp(10f)
+            symbol.rewind()
+            if (completed) {
+                symbol.moveTo(cx - dp(4.5f), headerY)
+                symbol.lineTo(cx - dp(1.3f), headerY + dp(3.2f))
+                symbol.lineTo(cx + dp(4.7f), headerY - dp(3.4f))
+            } else {
+                symbol.moveTo(cx - dp(2.6f), headerY - dp(4.6f))
+                symbol.lineTo(cx + dp(4.8f), headerY)
+                symbol.lineTo(cx - dp(2.6f), headerY + dp(4.6f))
+                symbol.close()
+            }
+        }
+
+        fun draw(canvas: Canvas) {
+            val ink = if (winter) HomePalette.NIGHT else HomePalette.BACKGROUND
+            val paper = if (winter) HomePalette.SNOW else HomePalette.TEXT
+            val color = when {
+                highlighted && completed -> 0xff126452.toInt()
+                highlighted -> if (winter) 0xff16497e.toInt() else ink
+                completed -> 0xff8de6ce.toInt()
+                else -> accent
+            }
+            if (highlighted) canvas.drawColor(paper) else canvas.drawRect(bounds, panel)
+            paint.color = color
+            canvas.drawCircle(inset + dp(10f), headerY, dp(10f), paint)
+            paint.color = if (highlighted) paper else ink
+            if (completed) {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = dp(2f)
+                paint.strokeCap = Paint.Cap.ROUND
+                paint.strokeJoin = Paint.Join.ROUND
+            }
+            canvas.drawPath(symbol, paint)
+            paint.style = Paint.Style.FILL
+            detail.color = if (highlighted) ink else if (winter) HomePalette.FROST else HomePalette.MUTED
+            canvas.drawText(site, siteX, headerY + baselineOffset, detail)
+            heading.color = if (highlighted) ink else paper
+            canvas.save()
+            canvas.translate(inset, titleY)
+            lines.draw(canvas)
+            canvas.restore()
+            detail.color = heading.color
+            canvas.drawText(time, inset, height - dp(27f) + baselineOffset, detail)
+
+            val top = height - dp(14f)
+            val bottom = height - dp(10f)
+            val radius = dp(2f)
+            paint.color = if (highlighted) 0x33071327 else 0x3dffffff
+            canvas.drawRoundRect(inset, top, width - inset, bottom, radius, radius, paint)
+            val fraction = if (completed) 1f else progress
+            paint.color = color
+            canvas.drawRoundRect(inset, top, inset + (width - 2 * inset) * fraction, bottom, radius, radius, paint)
+        }
+    }
+
     private fun drawAction(canvas: Canvas) {
         val cx = width / 2f
         val hasSubtitle = displaySubtitle.isNotBlank()
