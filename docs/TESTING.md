@@ -1,5 +1,13 @@
 # Testing and preview status
 
+## Home and Browser 0.7.0 · split routing
+
+The [WireGuard job on Android TV 14](https://github.com/MarkArtemyev/momiji-tv/actions/runs/52603965058/job/162776814701) used a disposable emulator and a temporary peer on the runner's loopback interface. The peer has its own in-memory network stack and serves one endpoint. It does not forward traffic to the Internet. No personal VPN profile, public gateway or YouTube account is needed for this test.
+
+The separate instrumentation APK imports an ephemeral profile, checks that an invalid replacement leaves the saved profile intact, then uses the remote to open WireGuard and connect. The emulator grants VPN consent to the debug app for this test. The test checks the handshake timestamp, a response available only over the tunnel, and a direct connection to the runner from both the native HTTP client and Android WebView while the VPN stays up. After shutdown a request assigned to the tunnel must fail. The workflow removes the test profile and uploads only the three settings screenshots from this job.
+
+The network suite covers host classification and suffix boundaries, Cyrillic domains, LAN addresses, manual exceptions, SOCKS5, connection retries and simulated VPN failures. The **Проверить YouTube** button separately requests the two HTTPS status endpoints on demand. An HTTP 204 response confirms connectivity to that endpoint. Playback on a particular ISP, the Android file chooser and permission prompt, manufacturer-specific TV firmware, and traffic from a separately installed YouTube app require on-device testing.
+
 ## Home and Browser 0.6.0 · one-press resume
 
 The [Android TV 14 run](https://github.com/MarkArtemyev/momiji-tv/actions/runs/52593732971) passed 39 network checks, 62 display and playback checks, 28 Chromium checks and 29 Home data checks. Both apps built in debug and release configurations. Debug lint passed with warnings.

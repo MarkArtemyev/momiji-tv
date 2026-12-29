@@ -317,7 +317,7 @@ class RouteSettingsActivity : Activity() {
     private fun checkYoutube() {
         work("Не удалось проверить соединение.") {
             val cfg=prefs.config()
-            val urls=listOf("https://www.youtube.com/generate_204","https://i.ytimg.com/")
+            val urls=listOf("https://www.youtube.com/generate_204","https://i.ytimg.com/generate_204")
             val result=urls.map { value ->
                 val url=URL(value)
                 val route=routeName(cfg,url.host)
@@ -327,11 +327,17 @@ class RouteSettingsActivity : Activity() {
                     c.requestMethod="HEAD"
                     c.connectTimeout=7000
                     c.readTimeout=7000
-                    try { "HTTP ${c.responseCode}" } finally { c.disconnect() }
+                    try {
+                        when (val code = c.responseCode) {
+                            204 -> "доступен"
+                            -1 -> "нет ответа"
+                            else -> "неожиданный ответ HTTP $code"
+                        }
+                    } finally { c.disconnect() }
                 }.getOrDefault("нет ответа")
                 "${url.host} · $route · $response"
             }
-            result.joinToString("\n")+"\n\nСервер может вернуть ошибку HTTP. Эта проверка не запускает видео."
+            result.joinToString("\n")+"\n\nПроверены сайт и сервер обложек. Чтобы проверить воспроизведение, открой ролик."
         }
     }
 

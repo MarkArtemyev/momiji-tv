@@ -70,6 +70,8 @@ DRM stays in the website's player and may require granting protected playback to
 
 ## YouTube and split routing
 
+![Android TV routing screen with YouTube on WireGuard and Yandex and VK going directly](docs/images/routes.png)
+
 Open **Меню → Ещё → YouTube и VPN** in Browser. From Home, open **Настройки → Сеть и защита Momiji → YouTube и VPN** with Browser installed. The default connection is direct. Split routing requires an Android System WebView that supports proxy overrides.
 
 For a quick start, choose **YouTube · без профиля**. This switches to TCP splitting for YouTube in Momiji and disconnects Momiji WireGuard if active. TCP splitting needs no VPN server and leaves your public IP visible. Results depend on the network. This mode does not affect the separate YouTube app.

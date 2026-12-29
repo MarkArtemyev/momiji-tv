@@ -143,7 +143,7 @@ class VpnRouteCheck : Instrumentation() {
                 checkWebView(screen, URL(direct, "/web"))
                 check(WireSession.state == WireSession.State.UP)
                 stage = "status"
-                SystemClock.sleep(1800)
+                SystemClock.sleep(2500)
                 shot("vpn.png")
                 sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
                 shot("split.png")
