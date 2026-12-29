@@ -11,8 +11,8 @@ android {
         applicationId = "app.momiji.home"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.6.0"
+        versionCode = 14
+        versionName = "0.7.0"
     }
     buildFeatures { buildConfig = true }
     sourceSets.getByName("main").java.srcDir("../../momiji-network-core/src/main/kotlin")

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Home and Browser 0.7.0
+
+- **Меню → Ещё → YouTube и VPN** in Browser adds a TCP shortcut for YouTube without a profile. It disconnects an active Momiji WireGuard session and leaves the public IP visible.
+- **Только YouTube**, **Россия напрямую** and **Все сайты** select hosts for TCP splitting, SOCKS5 or WireGuard. **Всегда напрямую** overrides the scope for up to 256 hosts and their subdomains. The rules apply separately to web pages, native playback and companion Home artwork.
+- Browser can import one personal WireGuard `.conf` and encrypt its local copy with an Android Keystore key. The user provides a server and approves the Android VPN connection. The official Android YouTube app can optionally send all its traffic through the tunnel.
+- **Проверить адрес** previews a route offline. **Проверить YouTube** contacts the website and thumbnail host without starting playback.
+
 ### Home and Browser 0.6.0
 
 - Selecting a saved episode in Home can start the native player in one press. Browser checks a short-lived Home authorization, the active profile, page, stream identity and observed playback. A changed or ambiguous source still needs manual selection.

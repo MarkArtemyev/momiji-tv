@@ -9,13 +9,32 @@ import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
-data class NetworkConfig(val mode: String="OFF",val dns: String="SYSTEM",val socksHost: String="127.0.0.1",val socksPort: Int=1080) {
+data class NetworkConfig(val mode: String="OFF",val dns: String="SYSTEM",val socksHost: String="127.0.0.1",val socksPort: Int=1080,
+    val scope: String="ALL", val directHosts: Set<String> = emptySet()) {
     val active get()=mode!="OFF" || dns!="SYSTEM"
-    init { require(mode in setOf("OFF","TLS","TCP","TLS_TCP","SOCKS5")); require(dns in setOf("SYSTEM","CLOUDFLARE","GOOGLE")); require(socksPort in 1..65535); require(socksHost.length in 1..253 && socksHost.none { it.isWhitespace() || it in "/@?#" }) }
+    fun routed(host: String) = mode != "OFF" && SiteRouting.useTunnel(host,scope,directHosts)
+    init {
+        require(mode in setOf("OFF","TLS","TCP","TLS_TCP","SOCKS5","WIREGUARD"))
+        require(scope in setOf("ALL","YOUTUBE","EXCEPT_RU"))
+        require(directHosts.size <= 256 && directHosts.all { it.isNotBlank() && SiteRouting.normalize(it) == it })
+        require(dns in setOf("SYSTEM","CLOUDFLARE","GOOGLE"))
+        require(socksPort in 1..65535)
+        require(socksHost.length in 1..253 && socksHost.none { it.isWhitespace() || it in "/@?#" })
+    }
 }
 
+/** Resolution and all connection attempts must use the same network, even if the TV
+ * switches from Wi-Fi to Ethernet between these two operations. */
+class NetworkPath(val addresses: List<InetAddress>, val bind: (Socket) -> Unit = {})
+fun interface VpnTransport { fun path(host: String, tunnel: Boolean): NetworkPath }
+
 /** Loopback-only proxy with bounded handshakes, tunnels and relay buffers. */
-class LoopbackProxy(val config: NetworkConfig,private val resolve: (String)->List<InetAddress> = { InetAddress.getAllByName(it).toList() }) : AutoCloseable {
+class LoopbackProxy private constructor(val config: NetworkConfig, private val resolve: (String)->List<InetAddress>,
+    private val vpn: VpnTransport?) : AutoCloseable {
+    constructor(config: NetworkConfig, resolve: (String)->List<InetAddress> = { InetAddress.getAllByName(it).toList() }) :
+        this(config,resolve,null)
+    constructor(config: NetworkConfig, vpn: VpnTransport) :
+        this(config,{ error("VPN transport required") },vpn)
     private val server=ServerSocket(0,MAX_CONNECTIONS,InetAddress.getByName("127.0.0.1"))
     val port get()=server.localPort
     val proxy: Proxy get()=Proxy(Proxy.Type.HTTP,InetSocketAddress("127.0.0.1",port))
@@ -78,32 +97,38 @@ class LoopbackProxy(val config: NetworkConfig,private val resolve: (String)->Lis
             require(uri.userInfo==null && uri.fragment==null && (connect || uri.scheme=="http"))
             val host=uri.host ?: error("Missing host"); val targetPort=if(uri.port>=0) uri.port else if(connect) 443 else 80
             require(targetPort in 1..65535 && !(host in setOf("localhost","127.0.0.1","[::1]","::1") && targetPort==port))
-            val useSocks=config.mode=="SOCKS5"
-            val addresses=lookup(deadline) {
-                if(useSocks) InetAddress.getAllByName(config.socksHost).toList() else resolve(host)
+            val routed=config.routed(host)
+            val mode=if(routed) config.mode else "OFF"
+            val useSocks=mode=="SOCKS5"
+            val path=lookup(deadline) {
+                when {
+                    config.mode=="WIREGUARD" -> checkNotNull(vpn).path(host,routed)
+                    useSocks -> NetworkPath(InetAddress.getAllByName(config.socksHost).toList())
+                    else -> NetworkPath(resolve(host))
+                }
             }
-            upstream=connect(addresses,if(useSocks) config.socksPort else targetPort,deadline)
+            upstream=connect(path,if(useSocks) config.socksPort else targetPort,deadline)
             if(useSocks) socks(upstream,host,targetPort,deadline)
             val output=upstream.getOutputStream()
             if(connect) {
                 client.getOutputStream().write("HTTP/1.1 200 Connection Established\r\n\r\n".toByteArray(Charsets.ISO_8859_1)); replied=true
-                if(config.mode in setOf("TLS","TCP","TLS_TCP")) {
+                if(mode in setOf("TLS","TCP","TLS_TCP")) {
                     clientInput.deadline=minOf(deadline,deadlineAfter(HELLO_TIMEOUT_MS))
                     val hello=TlsHello.read(input)
                     val literal=host.contains(':') || host.all { it in '0'..'9' || it=='.' }
-                    val recordSplit=config.mode!="TCP" && !literal && !hello.original.contentEquals(hello.fragmented)
+                    val recordSplit=mode!="TCP" && !literal && !hello.original.contentEquals(hello.fragmented)
                     val bytes=if(recordSplit) hello.fragmented else hello.original
-                    if(config.mode=="TLS" && recordSplit) output.write(bytes)
+                    if(mode=="TLS" && recordSplit) output.write(bytes)
                     else { val at=if(recordSplit) minOf(6,bytes.size) else hello.splitAt
                         output.write(bytes,0,at); output.flush(); Thread.sleep(12); output.write(bytes,at,bytes.size-at) }
                     output.flush()
                 }
             } else {
-                val path=(uri.rawPath?.ifEmpty { "/" } ?: "/")+(uri.rawQuery?.let { "?$it" } ?: "")
+                val requestPath=(uri.rawPath?.ifEmpty { "/" } ?: "/")+(uri.rawQuery?.let { "?$it" } ?: "")
                 val safe=headers.filter { it.substringBefore(':').lowercase() !in setOf("proxy-connection","proxy-authorization","connection","host") }
                 val upgrade=headers.any { it.substringBefore(':').equals("Upgrade",true) }
                 val authority=if(targetPort==80) host else "$host:$targetPort"
-                output.write(("${request[0]} $path HTTP/1.1\r\nHost: $authority\r\n"+safe.joinToString("\r\n")+"\r\nConnection: ${if(upgrade) "Upgrade" else "close"}\r\n\r\n").toByteArray(Charsets.ISO_8859_1))
+                output.write(("${request[0]} $requestPath HTTP/1.1\r\nHost: $authority\r\n"+safe.joinToString("\r\n")+"\r\nConnection: ${if(upgrade) "Upgrade" else "close"}\r\n\r\n").toByteArray(Charsets.ISO_8859_1))
             }
             clientInput.deadline=0L
             handedOff=true; transferPair(client,upstream,input)
@@ -117,7 +142,7 @@ class LoopbackProxy(val config: NetworkConfig,private val resolve: (String)->Lis
             if(!handedOff) release(client,upstream)
         }
     }
-    private fun lookup(deadline: Long,action: ()->List<InetAddress>): List<InetAddress> {
+    private fun lookup(deadline: Long,action: ()->NetworkPath): NetworkPath {
         val timeout=remainingMillis(minOf(deadline,deadlineAfter(LOOKUP_TIMEOUT_MS)))
         val lookup=FutureTask(Callable { action() })
         lookupWorkers.execute(lookup)
@@ -130,16 +155,17 @@ class LoopbackProxy(val config: NetworkConfig,private val resolve: (String)->Lis
             }
         }
     }
-    private fun connect(addresses: List<InetAddress>,targetPort: Int,deadline: Long): Socket {
+    private fun connect(path: NetworkPath,targetPort: Int,deadline: Long): Socket {
         val connectDeadline=minOf(deadline,deadlineAfter(CONNECT_TIMEOUT_MS))
         var failure: IOException?=null
-        for(address in addresses.take(3)) {
+        for(address in path.addresses.take(3)) {
             val timeout=minOf(remainingMillis(connectDeadline),PER_ADDRESS_TIMEOUT_MS)
             val upstream=Socket()
             sockets.add(upstream)
             try {
                 check(!closed.get())
                 upstream.tcpNoDelay=true
+                path.bind(upstream)
                 upstream.connect(InetSocketAddress(address,targetPort),timeout)
                 return upstream
             } catch(error: Exception) {

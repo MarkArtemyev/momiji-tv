@@ -13,6 +13,7 @@ import com.sun.net.httpserver.HttpServer
 fun main(args: Array<String>) {
     val results=ArrayList<String>()
     fun test(name: String,action: ()->Unit) { action(); results.add(name); println("PASS $name") }
+    siteRoutingChecks(::test)
     test("remote_http_reads_headers_and_preserves_the_body") {
         val input = "POST /pair HTTP/1.1\r\nHost: localhost:8791\r\nContent-Length: 2\r\n\r\n{}".byteInputStream()
         val request = checkNotNull(RemoteHttp.readHead(input))
@@ -204,6 +205,7 @@ fun main(args: Array<String>) {
             }
         }
     } finally { server.close(); handlers.shutdownNow() }
+    splitRouteChecks(::test)
     adblockChecks(args.getOrNull(1)?.let(::File)) { name, action -> test(name, action) }
     println("NETWORK_CORE_PASSED=${results.size}")
 }

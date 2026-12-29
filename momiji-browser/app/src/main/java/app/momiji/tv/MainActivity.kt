@@ -722,6 +722,9 @@ class MainActivity : Activity(), RemoteControl.Target {
             installStartScript()
             web.reload()
         }
+        item("YouTube и VPN") {
+            startActivity(Intent(this, RouteSettingsActivity::class.java))
+        }
         item(getString(R.string.network_settings)) {
             startActivity(Intent(this, NetworkSettingsActivity::class.java).putExtra("page", documentUrl))
         }

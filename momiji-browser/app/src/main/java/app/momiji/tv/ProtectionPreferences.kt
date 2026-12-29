@@ -4,12 +4,23 @@ import android.content.Context
 import app.momiji.net.*
 
 class ProtectionPreferences(context: Context) {
+    init { WireSession.install(context.applicationContext) }
     private val prefs=context.applicationContext.getSharedPreferences("protection",Context.MODE_PRIVATE)
     fun config(): NetworkConfig = runCatching { NetworkConfig(prefs.getString("mode","OFF")!!,prefs.getString("dns","SYSTEM")!!,
-        prefs.getString("socks_host","127.0.0.1")!!,prefs.getInt("socks_port",1080)) }.getOrDefault(NetworkConfig()).let(::compatible)
+        prefs.getString("socks_host","127.0.0.1")!!,prefs.getInt("socks_port",1080),
+        prefs.getString("route_scope",if(prefs.contains("mode")) "ALL" else "EXCEPT_RU")!!,
+        prefs.getStringSet("route_direct",emptySet()).orEmpty().toSet())
+    }.getOrElse {
+        if(prefs.getString("mode","OFF")=="WIREGUARD") NetworkConfig(mode="WIREGUARD") else NetworkConfig()
+    }.let(::compatible)
     private fun compatible(value: NetworkConfig)=if(value.mode in setOf("TLS","TLS_TCP")) value.copy(mode="TCP") else value
     fun setConfig(value: NetworkConfig) { val config=compatible(value); prefs.edit().putString("mode",config.mode).putString("dns",config.dns)
-        .putString("socks_host",config.socksHost).putInt("socks_port",config.socksPort).apply(); NetworkRoute.configure(config) }
+        .putString("socks_host",config.socksHost).putInt("socks_port",config.socksPort)
+        .putString("route_scope",config.scope).putStringSet("route_direct",config.directHosts.toSet())
+        .apply(); NetworkRoute.configure(config) }
+    var youtubeApp: Boolean
+        get()=prefs.getBoolean("vpn_youtube_app",false)
+        set(value) { prefs.edit().putBoolean("vpn_youtube_app",value).apply() }
     var allowedHosts: Set<String>
         get()=prefs.getStringSet("allowed_hosts",emptySet())!!.toSet()
         set(value) { require(value.size<=256); val normalized=value.map { DomainTable.normalizeHost(it) }.toSet()
@@ -37,13 +48,17 @@ object NetworkRoute {
     }
     fun config()=config
     fun nativeConfig()=config.let { if(it.mode in setOf("TLS","TLS_TCP")) it.copy(mode="TCP") else it }
+    private fun create(value: NetworkConfig): LoopbackProxy {
+        if(value.mode=="WIREGUARD") return LoopbackProxy(value, WireSession)
+        return LoopbackProxy(value, SecureResolver(value.dns)::resolve)
+    }
     @Synchronized fun endpoint(nativeClient: Boolean=false): LoopbackProxy? {
         if(!config.active) return null
         if(nativeClient) {
-            if(nativeServer==null) { val compatible=nativeConfig(); val resolver=SecureResolver(compatible.dns); nativeServer=LoopbackProxy(compatible,resolver::resolve) }
+            if(nativeServer==null) nativeServer=create(nativeConfig())
             return nativeServer
         }
-        if(server==null) { val resolver=SecureResolver(config.dns); server=LoopbackProxy(config,resolver::resolve) }
+        if(server==null) server=create(config)
         return server
     }
     fun open(url: java.net.URL): java.net.HttpURLConnection = (endpoint(true)?.let { url.openConnection(it.proxy) } ?: url.openConnection()) as java.net.HttpURLConnection

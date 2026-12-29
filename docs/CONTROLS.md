@@ -63,6 +63,44 @@ Open **Обновления Momiji** in Home settings or in Browser's **Ещё**
 
 ## Network & protection
 
-Open **Сеть и защита Momiji** from Home settings or **Меню → Ещё** in Browser. Routing defaults to off; filtering defaults to on. Start with defaults, then select TCP splitting or your own SOCKS5 server only when needed. DoH is a separate optional choice.
+Open **Меню → Ещё → YouTube и VPN** in Browser. From Home, use **Настройки → Сеть и защита Momiji → YouTube и VPN** with Browser installed. If split routing is unavailable, update Android System WebView. The TV's WebView must support proxy overrides.
 
-Site exceptions restore normal filtering behavior for a site. A custom rule exception can permit one resource while other rules stay active. If login or playback fails, try a site exception and check third-party cookie/popup settings. Reopen the player or reload the page after changing routing.
+### Choose a route
+
+On a new installation, routing is off and filtering is on. The preselected scope is **Россия напрямую**. Existing installations with a saved connection mode and no scope retain **Все сайты**.
+
+- **YouTube · без профиля** switches to TCP splitting and selects **Только YouTube**. Confirm the change. It disconnects an active Momiji WireGuard session. Select **Отключить режим YouTube** to return to a direct connection. TCP splitting leaves your public IP visible, has no effect on the standalone YouTube app and may not help on every network.
+- **Тип подключения** selects direct access, TCP splitting, an external SOCKS5 proxy or WireGuard. To use SOCKS5, start your proxy and set **Адрес SOCKS5** under **Сеть и защита**.
+- **Маршрут** chooses which supported requests use that connection. Selecting a scope alone leaves an inactive connection off.
+
+| Scope | What the rule matches |
+| --- | --- |
+| **Только YouTube** | Known YouTube sites and short links, embedded players, API endpoints, thumbnail hosts and video streams. Other Google services stay direct. |
+| **Россия напрямую** | Local hosts, Russian domain zones and listed services use a direct connection. Other hosts use the selected connection. |
+| **Все сайты** | All supported hosts, including local addresses, use the selected connection unless excluded. |
+
+The classifier uses the hostname of each request. It recognizes Russian suffixes such as `.ru`, `.su`, `.рф`, `.рус`, `.москва` and `.дети`, plus selected domains such as `yandex.net`, `vk.com` and `ozon.com`. An address like `example.ru.com` falls outside the `.ru` rule. This offline list cannot determine server location or identify every Russian service.
+
+**Всегда напрямую** overrides every scope. Enter up to 256 hostnames, one per line, without a scheme, port, path or wildcard. Adding `example.com` includes `video.example.com`. Add a separate entry for a video or image host on another domain. Reload the page or reopen the player after a route change.
+
+### WireGuard
+
+Supply your own server or provider account. Momiji includes a client only. Keep the original client file private because it contains the private key.
+
+1. Open **VPN WireGuard → Выбрать файл .conf** and use Android's file picker. Choose a standard UTF-8 WireGuard configuration up to 64 KiB. Import saves a local encrypted copy. Connecting is a separate step.
+2. Set **Маршрут** for Momiji web pages, native playback and companion Home artwork. **Приложение YouTube** defaults to **как в системе**. Choose **через VPN** before connecting to include the installed official Android TV or Android YouTube app. Its entire traffic goes through WireGuard, independent of Momiji's hostname rules, direct exceptions and ad filters.
+3. Select **Подключить VPN** and approve Android's request. This can replace another VPN for the current Android user. **VPN включён · ждём ответ** means the interface is up. **Ответ сервера в …** shows the latest handshake time.
+4. Use **Отключить VPN** on the profile page or **Отключить** in the VPN notification. Disconnect before changing the YouTube app option, replacing the profile or choosing **Удалить профиль**. If Android stops the session, reconnect explicitly or choose **Напрямую**.
+
+| Configuration | Requirements |
+| --- | --- |
+| One `[Interface]` | `PrivateKey`, a client IPv4 address in `Address` and a DNS server IP in `DNS`. IPv6 DNS also requires a client IPv6 address. |
+| One `[Peer]` | `PublicKey`, `Endpoint` with host and port, and `AllowedIPs` containing `0.0.0.0/0`. Add `::/0` if the configuration specifies an IPv6 address or route. |
+
+Momiji ignores application lists in the file and rejects connection scripts and extra AmneziaWG parameters. The profile routes allow the VPN to carry selected destinations. The separate **Маршрут** setting determines which Momiji requests enter it. In WireGuard mode those requests use the profile's DNS, while direct connections use the TV network's DNS. **DNS вне туннеля** applies again after leaving WireGuard mode.
+
+### Check a connection
+
+- **Проверить адрес** accepts a hostname or HTTP(S) URL and shows the local routing decision. It sends no request to the site.
+- **Проверить YouTube** sends HTTPS HEAD requests to `www.youtube.com` and `i.ytimg.com`. An HTTP response shows that the endpoint answered. Video playback still depends on the stream and network.
+- **Меню → Ещё → Сеть и защита → Исключения для сайтов** controls filtering separately from routing. For a login or playback issue, check the site's filter exception, third-party cookies and popup settings.

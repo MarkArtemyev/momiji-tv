@@ -12,6 +12,7 @@ object HomeNetwork {
     @Volatile private var nextRefresh=0L
     private var config=NetworkConfig()
     private var proxy: LoopbackProxy?=null
+    private var wirePort=0
     private var table: DomainTable?=null
     private var protection=true
     private var exceptions=emptySet<String>()
@@ -25,7 +26,9 @@ object HomeNetwork {
             val result=context.contentResolver.call(Uri.parse("content://app.momiji.tv.network"),"status",null,null) ?: return
             require(result.getInt("protocol")==1)
             val selected=result.getString("mode","OFF")
-            val fresh=NetworkConfig(if(selected in setOf("TLS","TLS_TCP")) "TCP" else selected,result.getString("dns","SYSTEM"),result.getString("socksHost","127.0.0.1"),result.getInt("socksPort",1080))
+            val fresh=NetworkConfig(if(selected in setOf("TLS","TLS_TCP")) "TCP" else selected,result.getString("dns","SYSTEM"),result.getString("socksHost","127.0.0.1"),result.getInt("socksPort",1080),
+                result.getString("scope","ALL"),result.getStringArrayList("directHosts").orEmpty().toSet())
+            wirePort=result.getInt("wirePort",0)
             protection=result.getBoolean("adblock",true); exceptions=result.getStringArrayList("allowedHosts").orEmpty().toSet()
             val version=result.getLong("dnsVersion")
             if(version>0 && version!=dnsVersion) {
@@ -37,12 +40,17 @@ object HomeNetwork {
     }
     fun open(context: Context,url: URL): HttpURLConnection {
         refresh(context.applicationContext)
-        val endpoint: LoopbackProxy?
+        val endpoint: java.net.Proxy?
         synchronized(this) {
             if(protection && exceptions.none { url.host==it || url.host.endsWith(".$it") } && table?.blocks(url.host)==true) throw IOException("Artwork blocked by Momiji filter")
-            if(config.active && proxy==null) { val resolver=SecureResolver(config.dns); proxy=LoopbackProxy(config,resolver::resolve) }
-            endpoint=proxy
+            if(config.mode=="WIREGUARD") {
+                if(wirePort !in 1..65535) throw IOException("Momiji VPN unavailable")
+                endpoint=java.net.Proxy(java.net.Proxy.Type.HTTP,java.net.InetSocketAddress("127.0.0.1",wirePort))
+            } else {
+                if(config.active && proxy==null) { val resolver=SecureResolver(config.dns); proxy=LoopbackProxy(config,resolver::resolve) }
+                endpoint=proxy?.proxy
+            }
         }
-        return (endpoint?.let { url.openConnection(it.proxy) } ?: url.openConnection()) as HttpURLConnection
+        return (endpoint?.let { url.openConnection(it) } ?: url.openConnection()) as HttpURLConnection
     }
 }

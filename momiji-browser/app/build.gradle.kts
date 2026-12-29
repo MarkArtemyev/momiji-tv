@@ -13,8 +13,9 @@ android {
         applicationId = "app.momiji.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.6.0"
+        versionCode = 13
+        versionName = "0.7.0"
+        testInstrumentationRunner = "app.momiji.tv.VpnRouteCheck"
     }
 
     buildFeatures { buildConfig = true }
@@ -29,6 +30,7 @@ android {
     }
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -36,9 +38,12 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+    packaging.jniLibs.excludes += setOf("**/libwg-quick.so", "**/libwg.so")
 }
 
 dependencies {
+    implementation("com.wireguard.android:tunnel:1.0.20260102")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("androidx.media3:media3-exoplayer:1.8.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.8.1")

@@ -1,0 +1,1 @@
+-keep class com.wireguard.android.backend.GoBackend { native <methods>; }

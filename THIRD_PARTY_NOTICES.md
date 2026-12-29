@@ -39,6 +39,12 @@ AndroidX WebKit and Media3 are Apache-2.0 projects. OkHttp and Okio are distribu
 - https://github.com/JetBrains/kotlin
 - https://github.com/gradle/gradle
 
+## WireGuard
+
+Browser uses the [WireGuard Android tunnel library](https://github.com/WireGuard/wireguard-android) by the WireGuard project, version `1.0.20260102` (Apache-2.0). It packages the userspace library `libwg-go.so`. This includes [wireguard-go](https://git.zx2c4.com/wireguard-go/) at `f333402bd9cb` (MIT), the Go runtime and the Go modules `x/crypto` 0.38.0, `x/net` 0.40.0 and `x/sys` 0.33.0 (BSD-3-Clause). The corresponding notices are bundled under [assets/licenses](momiji-browser/app/src/main/assets/licenses/).
+
+WireGuard is a registered trademark of Jason A. Donenfeld. Momiji is an independent application. No VPN service or client profile is bundled.
+
 ## Optional external proxy
 
 Momiji can connect to a separately installed SOCKS5 proxy. ByeDPI and ByeDPIAndroid are external projects; their code and APKs are not bundled or copied into Momiji.

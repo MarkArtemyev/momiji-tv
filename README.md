@@ -24,9 +24,9 @@ Momiji Home is an Android TV launcher with local profiles and customizable layou
 
 | Component | What it does | Version |
 | --- | --- | --- |
-| **Momiji Home** | TV launcher with seasonal scenes, avatars, saved movies and episode history | **0.6.0** |
-| **Momiji Browser** | TV browser with movie detection, one-press resume, a paired remote and native playback | **0.6.0** |
-| **Network core** | Shared filtering, TCP/SOCKS5 routing and optional encrypted DNS | Shared source |
+| **Momiji Home** | TV launcher with seasonal scenes, avatars, saved movies and episode history | **0.7.0** |
+| **Momiji Browser** | TV browser with native playback, a paired remote and optional WireGuard | **0.7.0** |
+| **Network core** | Shared filtering, routing by hostname and optional encrypted DNS | Shared source |
 
 These versions describe this source tree. Check the tag on the [download page](https://github.com/MarkArtemyev/momiji-tv/releases) for published builds.
 
@@ -68,9 +68,29 @@ The winter scene, icons and fonts are included in Browser. Choose **Застав
 
 DRM stays in the website's player and may require granting protected playback to its HTTPS origin. Support depends on the device's WebView and the site's requirements. Opaque blob/MSE streams and some authenticated players also need the website's player. Local Home profiles do not switch website cookies or third-party service accounts.
 
+## YouTube and split routing
+
+Open **Меню → Ещё → YouTube и VPN** in Browser. From Home, open **Настройки → Сеть и защита Momiji → YouTube и VPN** with Browser installed. The default connection is direct. Split routing requires an Android System WebView that supports proxy overrides.
+
+For a quick start, choose **YouTube · без профиля**. This switches to TCP splitting for YouTube in Momiji and disconnects Momiji WireGuard if active. TCP splitting needs no VPN server and leaves your public IP visible. Results depend on the network. This mode does not affect the separate YouTube app.
+
+For TCP splitting, your own SOCKS5 proxy or WireGuard, choose **Маршрут** to set which hosts use that connection.
+
+| Route | Requests using the selected connection |
+| --- | --- |
+| **Только YouTube** | Known YouTube sites, embedded players, short links, APIs, thumbnails and video hosts. Other Google services stay direct. |
+| **Россия напрямую** | Hosts outside known Russian zones and services, with local destinations kept direct. The list is offline and cannot determine server location. |
+| **Все сайты** | All supported destinations, including local hosts, except manual exclusions. |
+
+**Всегда напрямую** takes priority in all three modes. Enter up to 256 hostnames, one per line. Each entry covers its subdomains. Momiji checks each page and media host separately, so an embedded video may use a different route from its page.
+
+**WireGuard requires a personal client profile and a server you provide.** Open **VPN WireGuard → Выбрать файл .conf**, import a standard single-peer profile, choose the route and select **Подключить VPN**. Approve the Android VPN prompt. This can replace another active VPN. Browser encrypts the stored profile on the TV with a key in Android Keystore.
+
+The rules cover Momiji's browser, native player and companion Home artwork requests. You can also opt in to routing the entire supported Android YouTube app through WireGuard. Momiji's domain exceptions and ad filters do not apply inside that app. See [profile requirements, diagnostics and disconnect controls](docs/CONTROLS.md#wireguard) and [network privacy](PRIVACY.md#wireguard).
+
 ## Network & protection
 
-The shared settings screen includes offline domain filtering, contextual URL rules, cosmetic hiding, custom rules, site exceptions, popup controls and third-party cookie settings.
+Open **Меню → Ещё → Сеть и защита** in Browser to manage offline domain filtering, contextual URL rules, cosmetic hiding, custom rules, site exceptions, popups and third-party cookies.
 
 The browser reads the AdGuard Base, Mobile Ads, Russian and Tracking Protection lists the way the AdGuard Chromium extension does, and runs AdGuard's own open-source page engines for them:
 
@@ -80,16 +100,9 @@ The browser reads the AdGuard Base, Mobile Ads, Russian and Tracking Protection 
 - **Popups and popunders**: `$popup` rules, plus a confirmation before a script on another site may replace the page.
 - **Hiding**: element hiding, ExtendedCss (`:has-text`, `:upward`, `:remove`...), CSS injection, and the 14k generic selectors applied only for classes and ids a page really uses.
 
-| Setting | Behavior |
-| --- | --- |
-| Default | Normal routing, system DNS, filtering enabled |
-| TCP splitting | Changes the initial HTTPS send pattern without decrypting traffic |
-| External SOCKS5 | Connects to a proxy you run yourself, including ByeDPI |
-| DNS over HTTPS | Optional Cloudflare or Google resolver |
-| Home coverage | Home's own artwork requests |
-| Browser coverage | Website requests, supported background requests and native media requests |
+Filtering is on by default. **Адрес SOCKS5** sets the address of a running proxy such as ByeDPI. **DNS вне туннеля** offers system DNS or optional DNS over HTTPS through Cloudflare or Google. In WireGuard mode, tunneled connections use the profile's DNS and direct connections use the TV network's DNS.
 
-No root access, interception certificate or Android VPN service is required for these network options. TCP splitting does not hide your IP or increase your connection's bandwidth. Effectiveness depends on the network; IP/protocol blocks and QUIC are not universally handled. Server-side ads stitched into live streams without markers can remain. Other apps' traffic, including the YouTube TV app, is outside the filter's scope.
+TCP splitting changes the initial HTTPS send pattern without decrypting traffic. It cannot increase your bandwidth or guarantee access over networks with IP or protocol restrictions. Ads embedded in a live stream without markers can remain.
 
 <details>
 <summary><strong>See network settings</strong></summary>
@@ -103,7 +116,7 @@ No root access, interception certificate or Android VPN service is required for 
 1. Download both APKs from [Releases](https://github.com/MarkArtemyev/momiji-tv/releases).
 2. Install them using Android's package installer or the explicit-device ADB commands in [Installation](docs/INSTALLATION.md).
 3. Open Momiji Home, then choose apps and appearance. Keep the original launcher available while evaluating the preview.
-4. Open Browser and use **Меню** for navigation and **Ещё → Сеть и защита** for network settings.
+4. Open Browser and use **Меню → Ещё** to reach **YouTube и VPN** or **Сеть и защита**.
 
 The interface is currently Russian. Android 8+ is supported by the manifests; device-specific launcher behavior, remote keys, HDMI, channels, sleep/resume and long-session performance still need validation on physical televisions. The published preview uses the existing development signing certificate. See [signing and update compatibility](docs/BUILDING.md#signing).
 
@@ -133,7 +146,7 @@ docs/                 Setup, controls, privacy, testing and roadmap
 
 ## Privacy, contributions and licenses
 
-Profiles, settings and watch history are stored locally. There is no Momiji account requirement. Websites, filter sources, selected DNS/proxy providers and optional voice services have their own network behavior; [Privacy](PRIVACY.md) explains the boundaries and optional permissions.
+Profiles, settings and watch history are stored locally. There is no Momiji account requirement. [Privacy](PRIVACY.md) explains which requests can reach websites, filter providers, chosen network services and optional voice services.
 
 Bug reports with the TV model, Android/WebView versions and reproducible steps are welcome. See [Contributing](CONTRIBUTING.md) and [Security](SECURITY.md).
 

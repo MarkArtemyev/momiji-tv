@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <permission android:name="app.momiji.permission.NETWORK_SETTINGS" android:protectionLevel="signature" />
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="app.momiji.permission.HOME_HISTORY" />
 
@@ -14,6 +18,8 @@
         android:required="false" />
 
     <queries>
+        <package android:name="com.google.android.youtube.tv" />
+        <package android:name="com.google.android.youtube" />
         <package android:name="app.momiji.home" />
         <provider android:authorities="app.momiji.home.history" />
         <intent>
@@ -33,12 +39,23 @@
         android:supportsRtl="false"
         android:theme="@style/Theme.Momiji"
         android:usesCleartextTraffic="true">
+        <service android:name="com.wireguard.android.backend.GoBackend$VpnService" tools:node="remove" />
+        <service android:name=".MomijiVpnService" android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE"
+            android:foregroundServiceType="systemExempted">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+            <meta-data android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON" android:value="false" />
+        </service>
         <activity android:name="app.momiji.update.UpdateChecker" android:exported="false"
             android:theme="@android:style/Theme.Material.Dialog.NoActionBar"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|uiMode" />
         <receiver android:name="app.momiji.update.InstallResult" android:exported="false" />
         <provider android:name=".NetworkProvider" android:authorities="app.momiji.tv.network" android:exported="true" android:permission="app.momiji.permission.NETWORK_SETTINGS" />
         <activity android:name=".NetworkSettingsActivity" android:exported="true" android:permission="app.momiji.permission.NETWORK_SETTINGS" android:screenOrientation="landscape" />
+        <activity android:name=".RouteSettingsActivity" android:exported="false"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|uiMode" />
 
         <activity
             android:name=".MainActivity"

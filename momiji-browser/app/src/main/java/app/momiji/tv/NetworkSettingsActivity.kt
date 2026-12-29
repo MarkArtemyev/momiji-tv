@@ -31,6 +31,7 @@ class NetworkSettingsActivity: Activity() {
         scroll.addView(body); setContentView(scroll); render()
         worker.execute { FilterRepository.awaitReady(); runOnUiThread { if(!isDestroyed) refreshStatus() } }
     }
+    override fun onRestart() { super.onRestart(); render() }
     private fun render() {
         body.removeAllViews()
         body.addView(TextView(this).apply {
@@ -43,6 +44,9 @@ class NetworkSettingsActivity: Activity() {
             gravity=Gravity.CENTER_VERTICAL
         })
         body.addView(TextView(this).apply { text="Браузер и главный экран · настройки сохраняются на устройстве"; textSize=15f; setTextColor(getColor(R.color.hint)); setPadding(0,dp(7),0,dp(18)) })
+        button("YouTube и VPN  ·  Раздельное подключение") {
+            startActivity(Intent(this, RouteSettingsActivity::class.java))
+        }
         button("Реклама и трекеры · ${if(store.adBlock) "включена защита" else "выключена защита"}") { store.adBlock=!store.adBlock; render() }
         if(currentHost.isNotEmpty()) button("Этот сайт · ${if(prefs.siteAllowed(currentHost)) "исключение" else "фильтруется"} · $currentHost") {
             val allowed=prefs.allowedHosts.toMutableSet()
@@ -62,26 +66,18 @@ class NetworkSettingsActivity: Activity() {
             toast("Проверяю обновления; прежняя защита продолжает работать")
         }
         val config=prefs.config()
-        val modes=arrayOf("OFF","TCP","SOCKS5")
-        val names=arrayOf("Выключен","TCP-разбиение","Прокси ByeDPI / SOCKS5")
-        button("Обход DPI · ${names[modes.indexOf(config.mode)]}") {
-            choose("Режим подключения",names,modes.indexOf(config.mode)) { prefs.setConfig(config.copy(mode=modes[it])); render() }
-        }
         val dns=arrayOf("SYSTEM","CLOUDFLARE","GOOGLE"); val dnsNames=arrayOf("Системный","Cloudflare · HTTPS","Google · HTTPS")
-        if (config.mode=="SOCKS5") {
-            button("DNS · через SOCKS5") {
-                AlertDialog.Builder(this).setTitle("DNS в режиме SOCKS5")
-                    .setMessage("Названия сайтов разрешает SOCKS5-прокси. Сохранённый выбор DNS применяется в остальных режимах.")
+        button(if (config.mode=="WIREGUARD") "DNS · сеть ТВ и профиль VPN" else "DNS · ${dnsNames[dns.indexOf(config.dns)]}") {
+            val latest=prefs.config()
+            if (latest.mode=="WIREGUARD") {
+                AlertDialog.Builder(this).setTitle("DNS в режиме WireGuard")
+                    .setMessage("В туннеле используется DNS из профиля, для прямых подключений — DNS сети телевизора. Сохранённый выбор применяется после выключения VPN.")
                     .setPositiveButton("Понятно",null).show()
-            }
-        } else {
-            button("DNS · ${dnsNames[dns.indexOf(config.dns)]}") {
-                choose("Кому отправлять DNS-запросы",dnsNames,dns.indexOf(config.dns)) { prefs.setConfig(config.copy(dns=dns[it])); render() }
-            }
+            } else choose("DNS для соединений вне прокси",dnsNames,dns.indexOf(latest.dns)) { prefs.setConfig(latest.copy(dns=dns[it])); render() }
         }
         button("Адрес SOCKS5 · ${config.socksHost}:${config.socksPort}") { edit("Прокси ByeDPI / SOCKS5","Сначала запусти свой прокси. Например: 127.0.0.1:1080","${config.socksHost}:${config.socksPort}",300) {
             val uri=Uri.parse("socks://"+it.trim()); require(uri.host!=null && uri.userInfo==null && uri.path.isNullOrEmpty() && uri.query==null && uri.fragment==null && uri.port in 1..65535) { "Нужны адрес и порт, например 127.0.0.1:1080" }
-            prefs.setConfig(config.copy(socksHost=uri.host!!,socksPort=uri.port)); render()
+            prefs.setConfig(prefs.config().copy(socksHost=uri.host!!,socksPort=uri.port)); render()
         } }
         button("Проверить подключение") { edit("Проверка HTTPS","Адрес сайта для проверки соединения и сертификата","https://example.com",2048) { input ->
             val url=URL(input.trim()); require(url.protocol=="https" && url.userInfo==null)
@@ -96,7 +92,7 @@ class NetworkSettingsActivity: Activity() {
         filterStatus=TextView(this).apply { textSize=15f; setTextColor(getColor(R.color.hint)); setLineSpacing(dp(3).toFloat(),1f); setPadding(0,dp(14),0,dp(16)) }
         body.addView(filterStatus); refreshStatus()
         button("Как работает защита и где её пределы") { AlertDialog.Builder(this).setTitle("Защита внутри Momiji")
-            .setMessage("Фильтры браузера учитывают адрес, тип запроса, сайт и исключения. Главный экран блокирует рекламные и отслеживающие домены при загрузке картинок. Чужие приложения и системный трафик эти настройки не фильтруют.\n\nTCP-разбиение меняет начальную отправку HTTPS без расшифровки и подмены сертификатов. VPN-слот Android не используется; IP не скрывается. Обход зависит от провайдера: блокировки по IP, UDP/QUIC и ограничения VPN-протоколов универсально не снимаются.\n\nSOCKS5 подключается к запущенному тобой ByeDPI или другому доверенному прокси. DoH отправляет DNS выбранному провайдеру по HTTPS. Если сайт сломался, добавь его в исключения или отключи обход. \n\nРеклама в видео: подставляются пустые VAST и заглушки рекламных SDK, чтобы плеер сразу переходил к фильму; из HLS-записей вырезаются вставленные сервером ролики (метки SCTE-35, правила \$hls, рекламные адреса). В прямых эфирах и при бесшовной вставке без меток ролики могут остаться. Реклама сторонних приложений, в том числе приложения YouTube, не фильтруется.")
+            .setMessage("Фильтры браузера учитывают адрес, тип запроса, сайт и исключения. Главный экран блокирует рекламные и отслеживающие домены при загрузке картинок. Чужие приложения и системный трафик эти настройки не фильтруют.\n\nTCP-разбиение меняет начальную отправку HTTPS без расшифровки и подмены сертификатов. В этом режиме IP не меняется. Результат зависит от провайдера.\n\nWireGuard подключается к серверу из твоего профиля и занимает VPN-слот Android. Для прямых сайтов используется сеть телевизора, для туннеля — DNS из профиля. В отдельном приложении YouTube при его выборе через VPN идёт весь трафик приложения.\n\nSOCKS5 подключается к запущенному тобой ByeDPI или другому доверенному прокси. DoH отправляет DNS выбранному провайдеру по HTTPS. Если сайт сломался, добавь его в исключения или отключи обход. \n\nРеклама в видео: подставляются пустые VAST и заглушки рекламных SDK, чтобы плеер сразу переходил к фильму. Из HLS-записей вырезаются вставленные сервером ролики (метки SCTE-35, правила \$hls, рекламные адреса). В прямых эфирах и при бесшовной вставке без меток ролики могут остаться. Реклама сторонних приложений, в том числе приложения YouTube, не фильтруется.")
             .setPositiveButton("Понятно",null).show() }
         button("Готово") { finish() }
     }

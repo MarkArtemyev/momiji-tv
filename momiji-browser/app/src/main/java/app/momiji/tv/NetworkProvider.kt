@@ -23,6 +23,12 @@ class NetworkProvider: ContentProvider() {
         return Bundle().apply {
             putInt("protocol",1); putString("mode",config.mode); putString("dns",config.dns)
             putString("socksHost",config.socksHost); putInt("socksPort",config.socksPort)
+            putString("scope",config.scope)
+            putStringArrayList("directHosts",ArrayList(config.directHosts))
+            if(config.mode=="WIREGUARD") {
+                NetworkRoute.configure(config)
+                putInt("wirePort",checkNotNull(NetworkRoute.endpoint(true)).port)
+            }
             putBoolean("adblock",Store(app).adBlock); putStringArrayList("allowedHosts",ArrayList(prefs.allowedHosts))
             putLong("dnsVersion",File(app.filesDir,"dns-table.bin.gz").lastModified())
         }

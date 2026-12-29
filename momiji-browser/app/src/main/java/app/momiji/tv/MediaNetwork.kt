@@ -34,16 +34,24 @@ object MediaNetwork {
         }?.let { mapOf("Referer" to it) } ?: emptyMap()
 
         NetworkRoute.configure(ProtectionPreferences(context).config())
+        val route = NetworkRoute.nativeConfig()
+        val routeLabel = when {
+            route.mode == "OFF" && route.active -> "HTTP · DNS по HTTPS"
+            route.mode == "OFF" -> "HTTP"
+            !route.routed(Uri.parse(stream).host.orEmpty()) -> "HTTP · напрямую"
+            route.mode == "WIREGUARD" -> "HTTP · WireGuard"
+            else -> "HTTP · ${route.mode}"
+        }
         val credentialOrigin = MediaOrigin.https(page)?.takeIf { it == MediaOrigin.https(stream) }
         if (credentialOrigin != null) {
             val scopedReferer = referer?.takeIf { MediaOrigin.https(it) == credentialOrigin }
-            activeStack = if (NetworkRoute.config().active) "Локальный прокси · HTTP" else "HTTP"
+            activeStack = routeLabel
             val source = ProxyMediaDataSource.Factory(credentialOrigin, scopedReferer)
                 .setDefaultRequestProperties(mapOf("User-Agent" to (userAgent ?: "Momiji")))
             return FilteringMediaFactory(context, source, referer)
         }
         if(NetworkRoute.config().active) {
-            activeStack="Локальный прокси · ${if(NetworkRoute.nativeConfig().mode=="OFF") "HTTPS DNS" else NetworkRoute.nativeConfig().mode}"
+            activeStack = routeLabel
             return FilteringMediaFactory(context,ProxyMediaDataSource.Factory().setDefaultRequestProperties(headers+mapOf("User-Agent" to (userAgent ?: "Momiji"))),referer)
         }
 
