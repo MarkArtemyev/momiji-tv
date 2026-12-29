@@ -52,12 +52,16 @@ jobs:
         shell: bash
         run: |
           mkdir release
-          cp momiji-browser/app/build/outputs/apk/release/app-release.apk release/momiji-browser.apk
-          cp momiji-home/app/build/outputs/apk/release/app-release.apk release/momiji-home.apk
           apksigner=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
           test -x "$apksigner"
-          "$apksigner" verify --print-certs release/momiji-browser.apk > "$RUNNER_TEMP/browser-certs.txt"
-          "$apksigner" verify --print-certs release/momiji-home.apk > "$RUNNER_TEMP/home-certs.txt"
+          for app in browser home; do
+            directory="momiji-$app/app/build/outputs/apk/release"
+            version=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["elements"][0]["versionName"])' "$directory/output-metadata.json")
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+            apk="release/momiji-$app-$version.apk"
+            cp "$directory/app-release.apk" "$apk"
+            "$apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/$app-certs.txt"
+          done
           grep -F 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/browser-certs.txt" > release/SIGNER.txt
           grep -F 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/home-certs.txt" | diff - release/SIGNER.txt
           (cd release && sha256sum ./*.apk > SHA256SUMS)
