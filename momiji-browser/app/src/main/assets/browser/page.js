@@ -375,14 +375,135 @@
       hints: primary && primary.eligible ? hints.filter(h => !report.excluded.has(h.url)) : [],
       excluded: Array.from(report.excluded).slice(0, 32) };
   }
+  // Read a bounded subset of the current document. No catalog, API key or external search.
+  const unwanted = /(?:^|[\s:|—–.,!?\-()[\]])(?:трейлер|тизер|анонс|реклама|обзор|реакция|рецензия|короткий ролик|trailer|teaser|review|reaction|recap|promo|highlights|behind the scenes|official music video)(?=$|[\s:|—–.,!?\-()[\]])/iu;
+  const clean = (s, limit = 160) => typeof s === 'string' ? s.slice(0, limit * 2).replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, limit) : '';
+  const meta = key => clean(document.querySelector('meta[property="' + key + '"],meta[name="' + key + '"]')?.content, 1024);
+  function number(value, max) {
+    const n = Number(value);
+    return Number.isInteger(n) && n >= 1 && n <= max ? n : 0;
+  }
+  function filmNode() {
+    let budget = 140000, count = 0;
+    const scripts = document.querySelectorAll('script[type="application/ld+json"]');
+    for (let i = 0; i < Math.min(8, scripts.length); i++) {
+      const raw = scripts[i].textContent;
+      if (!raw || raw.length > budget) continue;
+      budget -= raw.length;
+      try {
+        const doc = JSON.parse(raw);
+        const nodes = Array.isArray(doc) ? doc : [doc, ...(Array.isArray(doc?.['@graph']) ? doc['@graph'].slice(0, 32) : [])];
+        for (const entry of nodes) {
+          if (++count > 48) return {};
+          const obj = entry?.mainEntity?.['@type'] ? entry.mainEntity : entry;
+          const types = [].concat(obj?.['@type'] || []);
+          if (types.some(t => /^(Movie|TVEpisode|Episode|TVSeries)$/i.test(t))) return obj;
+        }
+      } catch (_) {}
+    }
+    return {};
+  }
+  function episodeNumbers(title) {
+    const pair = title.match(/\bS(\d{1,3})[ ._-]*E(\d{1,5})\b/i) || title.match(/\b(\d{1,3})x(\d{1,5})\b/i);
+    const season = pair?.[1] || title.match(/(\d{1,3})\s*сезон[\s,.:–—-]+\d+\s*серия/i)?.[1] ||
+      title.match(/(?:сезон|season)\s*[:№#]?\s*(\d{1,3})/i)?.[1] || title.match(/(\d{1,3})\s*сезон/i)?.[1];
+    const episode = pair?.[2] || title.match(/(?:серия|эпизод|episode)\s*[:№#]?\s*(\d{1,5})/i)?.[1] || title.match(/(\d{1,5})\s*серия/i)?.[1];
+    return { season: number(season, 999), episode: number(episode, 99999) };
+  }
+  function nextEpisode(series, season, episode) {
+    if (!series || !episode) return '';
+    const anchors = document.querySelectorAll('a[rel~="next"][href],a[data-next-episode][href],a.next-episode[href],a[aria-label][href],a[title][href],a[href]');
+    for (let i = 0; i < Math.min(300, anchors.length); i++) {
+      const a = anchors[i];
+      const label = clean([a.title, a.getAttribute('aria-label'), a.textContent].join(' '));
+      if (!/следующ(?:ая|ую)\s+(?:сери[юя]|эпизод)|следующий эпизод|next episode/i.test(label) &&
+          !a.matches('[data-next-episode],.next-episode')) continue;
+      try {
+        const u = new URL(a.href);
+        if (u.origin !== location.origin || u.username || u.password || u.href.length > 4096 ||
+            u.href.split('#')[0] === location.href.split('#')[0]) continue;
+        const ids = episodeNumbers(label);
+        const ep = number(u.searchParams.get('episode') || u.searchParams.get('ep'), 99999) || ids.episode;
+        const s = number(u.searchParams.get('season'), 999) || ids.season;
+        if ((ep && ep !== episode + 1) || (season && s && s !== season)) continue;
+        return u.href;
+      } catch (_) {}
+    }
+    return '';
+  }
+  let currentCover = null, coverUrl = '', coverData = '';
+  function cover(src, encode) {
+    if (!src) return '';
+    let u;
+    try { u = new URL(src, document.baseURI); } catch (_) { return ''; }
+    if (!validSource(u.href)) return '';
+    if (coverUrl !== u.href) {
+      coverUrl = u.href;
+      coverData = '';
+      currentCover = null;
+      for (let i = 0; i < Math.min(120, document.images.length); i++) {
+        const img = document.images[i];
+        if ((img.currentSrc || img.src) === u.href) { currentCover = img; break; }
+      }
+      // Reuse a public image already on the page. Never fetch arbitrary third-party URLs.
+      if (!currentCover && u.origin === location.origin) {
+        currentCover = new Image();
+        currentCover.referrerPolicy = 'no-referrer';
+        currentCover.src = u.href;
+      }
+    }
+    if (!encode || !currentCover || !currentCover.complete) return '';
+    if (coverData) return coverData;
+    try {
+      const w = currentCover.naturalWidth, h = currentCover.naturalHeight;
+      if (w < 96 || h < 96 || w * h > 16777216 || w / h > 3 || h / w > 3) return '';
+      const scale = Math.min(1, 720 / w, 600 / h);
+      const c = document.createElement('canvas');
+      c.width = Math.round(w * scale); c.height = Math.round(h * scale);
+      c.getContext('2d').drawImage(currentCover, 0, 0, c.width, c.height);
+      for (const quality of [.8, .55, .36]) {
+        const data = c.toDataURL('image/jpeg', quality);
+        if (data.length <= 86000) return (coverData = data);
+      }
+    } catch (_) {} // Cross-origin images without canvas access remain on the site.
+    return '';
+  }
+  let parsed = null, parsedAt = -Infinity, parsedKey = '';
+  function details(encode = true, source = '') {
+    const key = location.href + '\n' + document.title + '\n' + source;
+    if (!parsed || key !== parsedKey || encode || performance.now() - parsedAt > 12000) {
+      const obj = filmNode();
+      const title = clean(obj.name) || clean(meta('og:title')) || clean(document.title);
+      const pageTitle = clean(document.title);
+      const parts = episodeNumbers(pageTitle + ' ' + title);
+      const season = number(obj.partOfSeason?.seasonNumber || obj.seasonNumber, 999) || parts.season;
+      const episode = number(obj.episodeNumber, 99999) || parts.episode;
+      const show = obj.partOfSeries || obj.partOfSeason?.partOfSeries || obj.partOfTVSeries;
+      const series = clean(show?.name || show, 100) || (episode ? clean(title.split(/(?:\bS\d+\s*E\d+|\b\d+x\d+|(?:сезон|серия|эпизод|season|episode)\s*\d+|\d+\s*(?:сезон|серия))/i)[0].replace(/[\s,|:—–\-(]+$/, ''), 100) : '');
+      const year = clean(obj.datePublished || meta('video:release_date')).match(/^(18\d{2}|19\d{2}|20\d{2})/)?.[0] || '';
+      const genre = clean(Array.isArray(obj.genre) ? obj.genre.slice(0, 3).filter(g => typeof g === 'string').join(' · ') : obj.genre || meta('video:tag'), 70);
+      const img = Array.isArray(obj.image) ? obj.image[0] : obj.image;
+      const video = mediaNodes.find(v => selectedSource(v).url === source);
+      const poster = clean(img?.url || img?.contentUrl || img, 2048) || meta('og:image') || video?.poster || '';
+      const exclude = unwanted.test(pageTitle) || unwanted.test(title) || /\/(?:shorts|reels|trailers|teasers|previews|reviews)(?:\/|$)/i.test(location.pathname);
+      parsed = { title, series, season, episode, genre, year, poster, exclude,
+        description: clean(obj.description || meta('og:description') || meta('description'), 340),
+        next: exclude ? '' : nextEpisode(series, season, episode) };
+      parsedKey = key; parsedAt = performance.now();
+    }
+    const { poster, ...fields } = parsed;
+    return { ...fields, art: cover(poster, encode) };
+  }
   function state(handoff = false) {
     // Remeasure before applying any limit: a large player can follow many thumbnails.
     const own = localReport();
     broadcast({ type: 'poll' });
     const { playing, sources, playback, positions, primary, hints, excluded } = summarize(appendFrames(own));
     // Never interpolate a URL learned by the native catalog into this script.
-    if (handoff) return { playback, positions, sources, primary, hints, excluded };
-    return { playing, hasMedia: mediaNodes.length > 0 || frameNodes.length > 0, sources, playback, primary, hints, excluded };
+    const cinema = primary?.eligible && primary.duration >= 300 ? details(handoff, primary.source) : null;
+    if (cinema?.exclude) primary.confident = false;
+    if (handoff) return { playback, positions, sources, primary, hints, excluded, cinema };
+    return { playing, hasMedia: mediaNodes.length > 0 || frameNodes.length > 0, sources, playback, primary, hints, excluded, cinema };
   }
   function media(action) {
     if (action === 'pause_all') return localMedia(action);
@@ -542,5 +663,5 @@
       break;
     }
   }, true);
-  window.__momijiPage = { move, configure, state, media, type, pauseAll: () => localMedia('pause_all') };
+  window.__momijiPage = { move, configure, state, media, type, details, pauseAll: () => localMedia('pause_all') };
 })();

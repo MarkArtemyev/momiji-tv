@@ -5,7 +5,8 @@ import org.json.JSONObject
 /** The visible player can change without a navigation. Recompute exclusions on every poll. */
 class MovieReport private constructor(
     val primary: MovieRadar.Video?,
-    val streams: List<MediaCatalog.Stream>
+    val streams: List<MediaCatalog.Stream>,
+    val details: JSONObject? = null
 ) {
     val preferred = streams.firstOrNull { primary?.matches(it.url) == true }
 
@@ -48,7 +49,7 @@ class MovieReport private constructor(
             if (source != null) {
                 catalog.capture(source, direct = true, mimeType = state?.optJSONObject("primary")?.optString("type"))
             }
-            return MovieReport(primary, catalog.snapshot(source).filterNot { it.url in ignored })
+            return MovieReport(primary, catalog.snapshot(source).filterNot { it.url in ignored }, state?.optJSONObject("cinema"))
         }
     }
 }

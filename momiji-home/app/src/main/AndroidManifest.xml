@@ -5,6 +5,7 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="app.momiji.permission.NETWORK_SETTINGS" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.READ_TV_LISTINGS" />
@@ -27,6 +28,10 @@
         android:allowBackup="false"
         android:supportsRtl="true"
         android:usesCleartextTraffic="false">
+        <activity android:name="app.momiji.update.UpdateChecker" android:exported="false"
+            android:theme="@android:style/Theme.Material.Dialog.NoActionBar"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|uiMode" />
+        <receiver android:name="app.momiji.update.InstallResult" android:exported="false" />
         <activity android:name=".HomeActivity" android:exported="true"
             android:screenOrientation="landscape" android:launchMode="singleTask"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|uiMode">

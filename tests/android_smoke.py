@@ -132,6 +132,15 @@ def capture_tv_screens(adb):
     sleep(1)
     capture(BROWSER, "browser-toolbar.png")
     start_and_capture(HOME, "HomeActivity", "home.png", 5)
+    def press(*keys):
+        for key in keys:
+            adb("shell", "input", "keyevent", "KEYCODE_" + key)
+            sleep(.3)
+
+    press("DPAD_UP", *(["DPAD_RIGHT"] * 4), "DPAD_CENTER")
+    sleep(.7)
+    capture(HOME, "profile-picker.png")
+    press("BACK", *(["DPAD_LEFT"] * 4), "DPAD_DOWN")
 
 
 def player_events(adb):
@@ -170,7 +179,8 @@ def check_home_movie(adb, movie_loaded):
                 adb("shell", "rm", "-f", dump)
             nodes = [n for n in tree.iter("node") if n.get("package") == HOME]
             cinema = next((n for n in nodes if n.get("content-desc") == "Кино"), None)
-            cards = [n for n in nodes if "Movie selection" in n.get("content-desc", "")]
+            cards = [n for n in nodes if "Летний залив" in n.get("content-desc", "") and
+                     "Серия 2" in n.get("content-desc", "")]
             heading = any(n.get("text") == "Моя коллекция" for n in nodes)
             selected = cinema is not None and cinema.get("selected") == "true"
             focused = any(n.get("focused") == "true" for n in cards)
@@ -180,7 +190,7 @@ def check_home_movie(adb, movie_loaded):
                 capture_screen(adb, name, size=(1920, 1080))
                 return
             problem = (f"Cinema tab={cinema is not None}, selected={selected}, library heading={heading}, "
-                       f"Movie selection cards={len(cards)}, card focused={focused}")
+                       f"Episode cards={len(cards)}, card focused={focused}")
             sleep(.4)
         capture_screen(adb, "movie-home-failure.png")
         raise RuntimeError(f"Unexpected Home state for {name}. {problem}.")
@@ -200,7 +210,7 @@ def check_home_movie(adb, movie_loaded):
     deadline = monotonic() + 10
     while monotonic() < deadline:
         window = focused_window(adb)
-        if f"{BROWSER}/" in window and ".MainActivity" in window:
+        if f"{BROWSER}/" in window and (".MainActivity" in window or ".PlayerActivity" in window):
             print("Verified Home and Cinema cards, remote navigation and the original movie page in Browser.")
             return previous_events
         sleep(.4)
@@ -251,11 +261,9 @@ def check_movie(adb, page, movie_loaded):
     else:
         raise RuntimeError("No native playback report after leaving the TV player.")
     previous = check_home_movie(adb, movie_loaded)
-    wait_for("Movie offered")
-    adb("shell", "input", "keyevent", "KEYCODE_MENU")
-    sleep(.8)
-    adb("shell", "input", "keyevent", "KEYCODE_DPAD_CENTER")
+    # After choosing the exact episode in Home, do not press any further keys.
     wait_for("First frame rendered")
+    print("Verified one-press playback from Home without reopening the toolbar.")
     # Remove the first report only after the second player has rendered a frame.
     # Its next onPause must report the same profile and the stored playback target.
     adb("shell", "run-as", BROWSER, "rm", "-f", "files/native-playback-check.json")
@@ -343,6 +351,7 @@ def main():
                     return
                 self.send_response(206 if match else 200)
                 self.send_header("Content-Type", "video/webm")
+                self.send_header("Cache-Control", "no-store")
                 self.send_header("Accept-Ranges", "bytes")
                 if match:
                     self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
@@ -351,11 +360,17 @@ def main():
                 self.wfile.write(data[start:end + 1])
                 return
             if self.path == movie:
-                body = b"""<!doctype html><meta name="viewport" content="width=device-width">
-                    <title>Movie selection</title><style>body{margin:0;background:#061124}
+                body = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+                    <title>Летний залив · Сезон 1 Серия 2</title>
+                    <script type="application/ld+json">{"@type":"TVEpisode","name":"Свет вдали",
+                        "partOfSeries":{"name":"Летний залив"},"partOfSeason":{"seasonNumber":1},"episodeNumber":2,
+                        "datePublished":"2026-01-01","genre":"Приключения","image":"./cover.webp",
+                        "description":"На дальнем берегу залива снова загорается свет. Пора спускать лодку на воду."}</script>
+                    <style>body{margin:0;background:#061124}
                     video{display:block;width:80vw;height:80vh}video:first-of-type{width:14vw;height:14vh}</style>
+                    <img src="cover.webp" hidden>
                     <video src="clip.webm" muted autoplay loop playsinline></video>
-                    <video src="play" autoplay muted playsinline controls></video>"""
+                    <video src="play" autoplay muted playsinline controls></video>""".encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Cache-Control", "no-store")
@@ -363,6 +378,14 @@ def main():
                 self.end_headers()
                 self.wfile.write(body)
                 movie_loaded.set()
+                return
+            if self.path == path + "/cover.webp":
+                data = (ROOT / "momiji-home/app/src/main/res/drawable-nodpi/momiji_summer.webp").read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "image/webp")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
                 return
             if self.path != path:
                 self.send_error(404)

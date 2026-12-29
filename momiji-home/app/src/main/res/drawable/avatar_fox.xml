@@ -1,0 +1,20 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="80dp" android:height="80dp" android:viewportWidth="100" android:viewportHeight="100">
+    <path android:fillColor="#275784" android:pathData="M0 50a50 50 0 1 0 100 0a50 50 0 1 0 -100 0" />
+    <path android:fillColor="#193F69" android:pathData="M4 69Q44 89 96 31A50 50 0 0 1 4 69" />
+    <path android:fillColor="#C92430" android:pathData="M22 91Q29 73 50 70Q71 73 78 91Q51 109 22 91Z" />
+    <path android:fillColor="#ED443B" android:pathData="M24 72Q49 82 76 72L78 79Q53 92 22 79Z" />
+    <path android:fillColor="#ED443B" android:pathData="M60 81L71 79L79 90L68 96Z" />
+    <path android:fillColor="#FFF2D5" android:pathData="M65 88L74 84L76 87L67 91Z" />
+    <path android:fillColor="#F7752C" android:pathData="M17 46Q11 26 15 14Q30 15 40 29L60 29Q70 15 85 14Q89 26 83 46L92 54Q77 75 50 78Q23 75 8 54Z" />
+    <path android:fillColor="#8C3232" android:pathData="M21 39L19 21L34 32ZM79 39L81 21L66 32Z" />
+    <path android:fillColor="#FFF2D5" android:pathData="M12 47Q37 50 50 60Q64 50 88 47L86 55L93 54Q75 76 50 78Q25 76 7 54L14 55Z" />
+    <path android:fillColor="#FFF2D5" android:pathData="M24 41Q29 35 36 41L36 44Q32 41 24 41M76 41Q71 35 64 41L64 44Q68 41 76 41" />
+    <path android:fillColor="#182039" android:pathData="M28.7 50a4.3 4.3 0 1 0 8.6 0a4.3 4.3 0 1 0 -8.6 0" />
+    <path android:fillColor="#FFFAE9" android:pathData="M30.400000000000002 48.4a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0 -2.8 0" />
+    <path android:fillColor="#182039" android:pathData="M62.7 50a4.3 4.3 0 1 0 8.6 0a4.3 4.3 0 1 0 -8.6 0" />
+    <path android:fillColor="#FFFAE9" android:pathData="M64.39999999999999 48.4a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0 -2.8 0" />
+    <path android:fillColor="#182039" android:pathData="M45 59Q44 56 50 56Q56 56 55 59L52 62Q50 64 48 62Z" />
+    <path android:fillColor="#182039" android:pathData="M42 64Q46 68 50 62Q54 68 58 64Q56 70 50 66Q44 70 42 64" />
+    <path android:fillColor="#F2897C" android:pathData="M22 60a5 2.3 0 1 0 10 0a5 2.3 0 1 0 -10 0M68 60a5 2.3 0 1 0 10 0a5 2.3 0 1 0 -10 0" />
+</vector>

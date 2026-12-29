@@ -55,6 +55,7 @@ class MediaCatalog {
     }
 
     @Synchronized fun observedVideo(url: String): Boolean = requests[url] == true
+    @Synchronized fun observedRequest(url: String): Boolean = requests.containsKey(url)
 
     /** The caller supplies only intercepted subresource GETs or explicit video sources (direct). */
     @Synchronized fun capture(
@@ -81,7 +82,13 @@ class MediaCatalog {
             }
         }
         val file = fileTypes[extension]
-        if (adaptive == null && file == null && !direct && !video && type !in videoTypes) return
+        // An older WebView can omit Sec-Fetch-Dest on extensionless media. Keep evidence
+        // of the GET for an already identified bookmark, without turning it into a candidate.
+        if (!direct && adaptive == null && file == null && !video && type !in videoTypes) {
+            if (url !in requests) requests[url] = false
+            if (requests.size > 96) requests.remove(requests.keys.first())
+            return
+        }
         if (extension in excludedExtensions || preview.containsMatchIn(uri.host.lowercase() + path) ||
             excludedPath.containsMatchIn(path) || audioTrack.matches(name) || previewQuery.containsMatchIn(uri.rawQuery.orEmpty())) return
         if (adaptive == null && type.isNotEmpty() && type != "application/octet-stream" && type !in videoTypes) return

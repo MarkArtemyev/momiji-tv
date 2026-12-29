@@ -46,6 +46,10 @@ import app.momiji.home.data.HomeStore
 import app.momiji.home.data.StoreSelfCheck
 import app.momiji.home.data.OwnedAssets
 import app.momiji.home.media.CinemaLibrary
+import app.momiji.home.media.CinemaLaunch
+import app.momiji.home.ui.CinemaBackdrop
+import app.momiji.home.ui.ProfilePicker
+import app.momiji.home.ui.HomeScenes
 import app.momiji.home.media.CinemaLibrary.Section
 import app.momiji.home.media.MediaRepository
 import app.momiji.home.media.WatchHistory
@@ -83,6 +87,8 @@ class HomeActivity : Activity() {
     private lateinit var ownedAssets: OwnedAssets
     private lateinit var ambient: AmbientView
     private lateinit var backdrop: HomeBackdrop
+    private lateinit var cinemaBackdrop: CinemaBackdrop
+    private val scenes by lazy { HomeScenes(this, store) }
     private lateinit var customize: CustomizeDialogs
     private lateinit var history: WatchHistory
     private var library = CinemaLibrary("", emptyList())
@@ -132,6 +138,7 @@ class HomeActivity : Activity() {
     private var savedFocusTag: String? = null
     private var clock: TextView? = null
     private var winter = false
+    private var animateTiles = false
     private val white get() = if (winter) HomePalette.SNOW else Color.rgb(248, 245, 239)
     private val muted get() = if (winter) HomePalette.FROST else Color.rgb(191, 195, 201)
     private val confirmHomeReady = Runnable {
@@ -140,6 +147,11 @@ class HomeActivity : Activity() {
     private val minuteTick = object : Runnable {
         override fun run() {
             clock?.text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+            if (active && scenes.timeChanged()) {
+                val wasWinter = winter
+                applyWallpaper()
+                if (wasWinter != winter) render(true) else syncAmbient()
+            }
             if (active) main.postDelayed(this, 60_000L - System.currentTimeMillis() % 60_000L)
         }
     }
@@ -170,6 +182,8 @@ class HomeActivity : Activity() {
         root.addView(backdrop, FrameLayout.LayoutParams(-1, -1))
         ambient=AmbientView(this)
         root.addView(ambient,FrameLayout.LayoutParams(-1,-1))
+        cinemaBackdrop = CinemaBackdrop(this)
+        root.addView(cinemaBackdrop,FrameLayout.LayoutParams(-1,-1))
         shell = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
@@ -310,12 +324,7 @@ class HomeActivity : Activity() {
         val permitted=store.animationsEnabled && store.performanceMode!=PerformanceMode.LITE &&
             ValueAnimator.areAnimatorsEnabled() && !getSystemService(PowerManager::class.java).isPowerSaveMode &&
             !ScreenPlan.tuning(store.screenPreset).calmAmbient
-        val effect=if (permitted) runCatching { AmbientEffect.valueOf(layout.ambientEffect) }.getOrDefault(AmbientEffect.OFF) else AmbientEffect.OFF
-        val colors=intArrayOf(if (effect == AmbientEffect.SNOW) HomePalette.SNOW else profile.accent,
-            Color.rgb(255,181,91),Color.rgb(114,225,171),Color.rgb(193,162,255),Color.rgb(153,215,255))
-        ambient.configure(effect,layout.ambientIntensity,floatArrayOf(.6f,1f,1.4f)[layout.ambientSpeed],colors[layout.ambientColor])
-        ambient.visibility=if (page==Page.HOME && effect!=AmbientEffect.OFF) View.VISIBLE else View.GONE
-        ambient.setRunning(active && hasWindowFocus() && page==Page.HOME && effect!=AmbientEffect.OFF)
+        scenes.sync(ambient, layout, profile.accent, permitted, page == Page.HOME, active && hasWindowFocus())
     }
 
     override fun onStop() {
@@ -328,6 +337,7 @@ class HomeActivity : Activity() {
         main.removeCallbacks(minuteTick)
         cancelLoads()
         ambient.setRunning(false)
+        cinemaBackdrop.clear()
         visibleArtwork.clear()
         artwork.pause()
         artwork.trim()
@@ -463,12 +473,15 @@ class HomeActivity : Activity() {
 
     private fun render(preserveFocus: Boolean) {
         if (!::content.isInitialized) return
+        animateTiles = store.animationsEnabled && store.performanceMode != PerformanceMode.LITE &&
+            ValueAnimator.areAnimatorsEnabled() && !getSystemService(PowerManager::class.java).isPowerSaveMode
         val focusedTag = if (preserveFocus || restoreFocusPending) (if (restoreFocusPending) savedFocusTag else currentFocus?.tag as? String ?: savedFocusTag) else null
         val movieIndex = if (focusedTag?.startsWith("watch:") == true)
             tiles.filter { it.tag.toString().startsWith("watch:") }.indexOfFirst { it.tag == focusedTag } else -1
         val y = if (!restoreFocusPending && preserveFocus && content.childCount > 0) scroll.scrollY else savedScroll
         renderVersion++
         visibleArtwork.clear()
+        cinemaBackdrop.clear()
         hoveredTile=null
         tiles.clear()
         header.removeAllViews()
@@ -577,7 +590,7 @@ class HomeActivity : Activity() {
                 historyFailed -> "Не удалось загрузить историю просмотра"
                 historyLoading && library.recent.isEmpty() -> "Загружаем историю просмотра…"
                 library.recent.isEmpty() -> "Здесь появятся фильмы и серии из плеера Momiji"
-                else -> "${profile.name}  ·  В процессе ${library.continuing.size}  ·  Просмотрено ${library.watched.size}"
+                else -> "${profile.name}  ·  В процессе ${library.continuing.size}  ·  Просмотрено ${library.watched.size}  ·  На потом ${library.later.size}"
             }
             Page.APPS -> if (search.isEmpty()) "${categoryFilter?.let { id -> store.categories(profile.id).firstOrNull { it.id == id }?.name } ?: "Все приложения"}  ·  Удерживай OK для настройки карточки" else "Поиск: $search"
             Page.GAMES -> "Игры и быстрый запуск  ·  Фон Momiji приостанавливается во время игры"
@@ -650,7 +663,7 @@ class HomeActivity : Activity() {
 
     private fun movieWidth(): Int {
         val screen = resources.displayMetrics.widthPixels
-        return if (winter && page != Page.APPS) (screen * .70f).toInt() - dp(48) else screen - dp(88)
+        return if (page == Page.CINEMA || (winter && page == Page.HOME)) (screen * .70f).toInt() - dp(48) else screen - dp(88)
     }
 
     private fun movieColumns() = ((movieWidth() + dp(16)) / dp(240)).coerceIn(1, 5)
@@ -667,10 +680,27 @@ class HomeActivity : Activity() {
 
     private fun watchTile(item: CinemaLibrary.Item, profile: HomeProfile): HomeTileView {
         val record = item.record
-        return makeTile(record.title, item.subtitle, "watch", profile.accent, "watch:${record.id}").apply {
+        return makeTile(item.title, item.subtitle, "watch", profile.accent, "watch:${record.id}").apply {
             progress = item.progress
             completed = record.completed
             badge = item.site
+            val key = "${record.profileId}:${record.id}:${record.updated}"
+            if (record.hasPoster) visibleArtwork.bind(this) { ready ->
+                artwork.poster(key, { history.poster(record) }) { image ->
+                    ready(image)
+                    if (isFocused && isAttachedToWindow && page == Page.CINEMA) cinemaBackdrop.show(record, image)
+                }
+            }
+            if (page == Page.CINEMA) {
+                onFocusChangeListener = View.OnFocusChangeListener { tile, focused ->
+                    if (focused && active) {
+                        cinemaBackdrop.select(record,animateTiles)
+                        if (record.hasPoster) artwork.poster(key, { history.poster(record) }) { image ->
+                            if (tile.isFocused && tile.isAttachedToWindow) cinemaBackdrop.show(record, image)
+                        }
+                    }
+                }
+            }
             setOnClickListener { openWatch(record, true) }
             setOnLongClickListener { showWatchMenu(record); true }
         }
@@ -680,20 +710,23 @@ class HomeActivity : Activity() {
         if (store.activeProfile().id != record.profileId) return
         val request = Intent(Intent.ACTION_VIEW, Uri.parse(record.page)).setPackage("app.momiji.tv")
         if (resume) request.putExtra("momiji_continue", true).putExtra("momiji_content", record.contentId)
+            .putExtra("momiji_ticket", CinemaLaunch.issue(record))
         launchIntent(request)
     }
 
     private fun showWatchMenu(record: WatchRecord) {
         if (store.activeProfile().id != record.profileId) return
         val actions = mutableListOf<Pair<String, () -> Unit>>()
-        if (!record.completed || record.canRestore) {
+        if (!record.later && (!record.completed || record.canRestore)) {
             val label = if (record.completed) "Вернуть в продолжение" else "Отметить просмотренным"
             actions.add(label to { editWatch(record, remove = false) })
         }
+        val episodes = library.shows.firstOrNull { show -> show.any { it.record.id == record.id } }
+        if (episodes != null) actions.add("Сезоны и серии" to { showEpisodes(episodes) })
         actions.add("Открыть страницу" to { openWatch(record, false) })
-        actions.add("Удалить из истории" to {
-            val dialog = AlertDialog.Builder(this).setTitle("Удалить из истории?")
-                .setMessage("Позиция просмотра «${record.title}» будет удалена из этого профиля.")
+        actions.add((if (record.later) "Убрать из отложенных" else "Удалить из истории") to {
+            val dialog = AlertDialog.Builder(this).setTitle(if (record.later) "Убрать из отложенных?" else "Удалить из истории?")
+                .setMessage(if (record.later) record.title else "Позиция просмотра «${record.title}» будет удалена из этого профиля.")
                 .setPositiveButton("Удалить") { _, _ -> editWatch(record, remove = true) }
                 .setNegativeButton("Отмена", null).show()
             dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus()
@@ -702,6 +735,30 @@ class HomeActivity : Activity() {
         AlertDialog.Builder(this).setTitle(record.title)
             .setItems(actions.map { it.first }.toTypedArray()) { _, which -> actions[which].second() }
             .setNegativeButton("Закрыть", null).show()
+    }
+
+    private fun showSeries() {
+        val shows = library.shows
+        val labels = shows.map { "${it.first().record.info.series}  ·  ${it.first().site}" }
+        AlertDialog.Builder(this).setTitle("Сериалы").setItems(labels.toTypedArray()) { _, which ->
+            showEpisodes(shows[which])
+        }.setNegativeButton("Закрыть", null).show()
+    }
+
+    private fun showEpisodes(items: List<CinemaLibrary.Item>) {
+        val title = items.first().record.info.series
+        val seasons = items.groupBy { it.record.info.season }
+        fun choose(group: List<CinemaLibrary.Item>) {
+            val labels = group.map { "${it.record.info.episodeLabel}  ·  ${it.subtitle}" }
+            AlertDialog.Builder(this).setTitle(title).setItems(labels.toTypedArray()) { _, index ->
+                openWatch(group[index].record,true)
+            }.setNegativeButton("Закрыть",null).show()
+        }
+        if (seasons.size == 1) return choose(items)
+        val labels = seasons.keys.map { if (it == 0) "Без номера сезона" else "Сезон $it" }
+        AlertDialog.Builder(this).setTitle(title).setItems(labels.toTypedArray()) { _, index ->
+            choose(seasons.values.elementAt(index))
+        }.setNegativeButton("Закрыть",null).show()
     }
 
     private fun editWatch(record: WatchRecord, remove: Boolean) {
@@ -764,11 +821,18 @@ class HomeActivity : Activity() {
             filters.addView(tile, rowParams(width, 36))
         }
         for (section in Section.entries) {
-            control(section.title, section.name, if (section == Section.ALL) 60 else 124, section == movieSection) {
+            val width = when (section) {
+                Section.ALL -> 52
+                Section.LATER -> 84
+                Section.CONTINUE -> 106
+                Section.WATCHED -> 116
+            }
+            control(section.title, section.name, width, section == movieSection) {
                 filterMovies(section)
             }
         }
-        control("Поиск", "search", 80, movieQuery.isNotEmpty()) { showSearch() }
+        if (library.shows.isNotEmpty()) control("Сериалы", "series", 88) { showSeries() }
+        control("Поиск", "search", 72, movieQuery.isNotEmpty()) { showSearch() }
         if (movieQuery.isNotEmpty()) control("Сбросить", "clear", 96) { filterMovies(query = "") }
         val matches = library.find(movieSection, movieQuery)
         if (movieQuery.isNotEmpty()) {
@@ -780,6 +844,7 @@ class HomeActivity : Activity() {
         if (matches.isEmpty()) {
             val message = when {
                 movieQuery.isNotEmpty() -> "Попробуй другое название или сайт"
+                movieSection == Section.LATER -> "В браузере выбери «Меню» → «Ещё» → «Смотреть позже»"
                 movieSection == Section.WATCHED -> "Пока нет просмотренных фильмов и серий"
                 else -> "Все фильмы и серии просмотрены"
             }
@@ -933,7 +998,7 @@ class HomeActivity : Activity() {
         if (title != null) sectionTitle(title)
         // Leave the fox and the lantern unobstructed on the winter home screen.
         // The full app and game grids still span the entire TV.
-        val scene = winter && (page == Page.HOME || page == Page.CINEMA)
+        val scene = (winter && page == Page.HOME) || page == Page.CINEMA
         val inset = dp(if (scene) 8 else 5)
         val viewport = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -968,7 +1033,7 @@ class HomeActivity : Activity() {
         showAppLabel=currentLayout.showAppLabels
         fontFamily = arrayOf("sans-serif-medium","sans-serif-condensed","serif","monospace")[currentLayout.fontStyle]
         id = View.generateViewId()
-        performanceMode = if (store.animationsEnabled) store.performanceMode else PerformanceMode.LITE
+        performanceMode = if (animateTiles) store.performanceMode else PerformanceMode.LITE
         setPointerMode(pointerMode)
         setOnHoverListener { view,event ->
             if (event.actionMasked==MotionEvent.ACTION_HOVER_EXIT) { if (hoveredTile===view) hoveredTile=null }
@@ -981,6 +1046,7 @@ class HomeActivity : Activity() {
     private fun headerAction(label: String, width: Int, tint: Int, tag: String, action: () -> Unit) {
         val tile = makeTile(label, "", "action", tint, tag)
         tile.isSelected = tag == "nav:${page.name.lowercase(Locale.ROOT)}"
+        if (tag == "nav:profile") tile.setAvatar(ProfilePicker.avatar(this,store.activeProfile().id))
         tile.setOnClickListener { action() }
         header.addView(tile, LinearLayout.LayoutParams(dp(width), dp(36)).apply { leftMargin = dp(5) })
     }
@@ -1045,16 +1111,9 @@ class HomeActivity : Activity() {
     }
 
     private fun showProfiles() {
-        val profiles = store.profiles()
-        val activeId = store.activeProfile().id
-        val labels = profiles.map { (if (it.id == activeId) "●  " else "○  ") + it.name } + listOf("＋  Новый профиль", "Настроить текущий профиль")
-        AlertDialog.Builder(this).setTitle("Кто смотрит?").setItems(labels.toTypedArray()) { _, which ->
-            when {
-                which < profiles.size -> { store.selectProfile(profiles[which].id); savedScroll = 0; refresh() }
-                which == profiles.size -> editProfileName(null)
-                else -> manageProfile()
-            }
-        }.setNegativeButton("Закрыть", null).show()
+        ProfilePicker(this,store).show(
+            onSelect = { id -> store.selectProfile(id); savedScroll = 0; refresh() },
+            onCreate = { editProfileName(null) }, onManage = { manageProfile() }, onAvatar = { render(true) })
     }
 
     private fun editProfileName(id: String?) {
@@ -1096,6 +1155,7 @@ class HomeActivity : Activity() {
                     .setPositiveButton("Удалить") { _, _ ->
                         val oldIcons=store.icons(profile.id).values.toList()
                         if (store.deleteProfile(profile.id)) {
+                            ProfilePicker.forget(this,profile.id)
                             io.submit { history.clear(profile.id); oldIcons.forEach { ownedAssets.removeUnusedIcon(it) } }
                             refresh()
                         } else toast("Нужно оставить хотя бы один профиль")
@@ -1116,8 +1176,9 @@ class HomeActivity : Activity() {
             "Экран и Mini-LED · ${store.screenPreset.title}", "Оформление профиля", "Мои категории", "Профили", "Перенос настроек",
             "Производительность · ${modeLabel(store.performanceMode)}",
             "Анимации · ${if (store.animationsEnabled) "включены" else "выключены"}",
-            "Фон · ${store.wallpaperChoice.title}", "Свои обои", "Скрытые приложения",
-            "Карточки сервисов", "Медиапульт и уведомления", "Настройки Android", "Открыть системный лаунчер", "О Momiji Home", "Состояние устройства", "Атмосферные эффекты", "Сеть и защита Momiji"
+            "Фон · ${scenes.title(store.wallpaperChoice)}", "Свои обои", "Скрытые приложения",
+            "Карточки сервисов", "Медиапульт и уведомления", "Настройки Android", "Открыть системный лаунчер", "О Momiji Home", "Состояние устройства", "Атмосферные эффекты", "Сеть и защита Momiji",
+            "Времена года и освещение", "Обновления Momiji"
         )
         AlertDialog.Builder(this).setTitle("Настроить свой экран").setItems(labels) { _, which ->
             when (which) {
@@ -1151,6 +1212,8 @@ class HomeActivity : Activity() {
                     try { startActivity(Intent().setClassName("app.momiji.tv","app.momiji.tv.NetworkSettingsActivity")) }
                     catch(_: Exception) { toast("Нужна новая версия Momiji Browser с настройками сети") }
                 }
+                18 -> scenes.showSettings(store.wallpaperChoice) { applyWallpaper(); render(true) }
+                19 -> app.momiji.update.UpdateChecker.show(this)
             }
         }.setNegativeButton("Закрыть", null).show()
     }
@@ -1322,7 +1385,7 @@ class HomeActivity : Activity() {
         val box = FrameLayout(this).apply { setPadding(dp(24), dp(8), dp(24), dp(8)); addView(input) }
         val dialog = AlertDialog.Builder(this).setTitle(if (movies) "Поиск в коллекции" else "Найти на своём экране").setView(box)
             .setPositiveButton("Найти") { _, _ -> applySearch(input.text.toString()) }
-            .setNeutralButton("Сбросить") { _, _ -> applySearch("") }.setNegativeButton("Отмена", null).show()
+            .setNeutralButton("Голосом") { _, _ -> voiceSearch() }.setNegativeButton("Отмена", null).show()
         input.setOnEditorActionListener { _, action, _ ->
             if (action != android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) false
             else { dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick(); true }
@@ -1358,9 +1421,7 @@ class HomeActivity : Activity() {
     }
 
     private fun applyWallpaper() {
-        val choice = store.wallpaperChoice
-        winter = choice == HomeWallpaper.WINTER
-        backdrop.setWallpaper(choice, store.wallpaperUri)
+        winter = scenes.apply(backdrop, store.wallpaperChoice, store.wallpaperUri)
     }
 
     private fun chooseScene() {
@@ -1370,6 +1431,7 @@ class HomeActivity : Activity() {
                 wallpaperVersion++
                 wallpaperJob?.cancel(true)
                 store.wallpaperChoice = choices[which]
+                scenes.useWallpaper()
                 applyWallpaper()
                 dialog.dismiss()
                 render(true)
@@ -1443,6 +1505,7 @@ class HomeActivity : Activity() {
                     if (isDestroyed || generation != wallpaperVersion) { file.delete(); return@post }
                     val old = store.wallpaperUri
                     store.wallpaperUri = Uri.fromFile(file).toString()
+                    scenes.useWallpaper()
                     applyWallpaper()
                     render(true)
                     old?.let { previous -> runCatching {

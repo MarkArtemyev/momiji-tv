@@ -15,8 +15,16 @@ class BrowserPlayback(private val activity: Activity, private val web: WebView) 
     private var pendingHint = false
     private var playingPage: String? = null
     private var playingContent: String? = null
+    private var following: CinemaRoute? = null
+
+    fun takeNext(): CinemaRoute? {
+        val route = following?.takeIf { playingPage == web.url }
+        following = null
+        return route
+    }
 
     fun external(intent: Intent, page: String) {
+        following = null
         playingPage = null
         playingContent = null
         continuePage = page.takeIf { intent.getBooleanExtra("momiji_continue", false) }
@@ -25,6 +33,7 @@ class BrowserPlayback(private val activity: Activity, private val web: WebView) 
     }
 
     fun clear() {
+        following = null
         dismiss()
         continuePage = null
         content = null
@@ -58,7 +67,8 @@ class BrowserPlayback(private val activity: Activity, private val web: WebView) 
     @Suppress("DEPRECATION")
     fun choose(
         streams: List<MediaCatalog.Stream>, title: String, preferred: MediaCatalog.Stream?,
-        automatic: Boolean, valid: () -> Boolean, beforePlay: (MediaCatalog.Stream) -> Unit
+        automatic: Boolean, route: CinemaRoute?, autoNext: Boolean,
+        valid: () -> Boolean, beforePlay: (MediaCatalog.Stream) -> Unit
     ) {
         val page = web.url ?: return
         if (automatic && (preferred == null || !canOffer(page, preferred))) return
@@ -73,8 +83,11 @@ class BrowserPlayback(private val activity: Activity, private val web: WebView) 
                 if (!valid() || page != web.url) return@evaluateJavascript
                 val report = runCatching { JSONObject(raw) }.getOrNull()
                 val current = MovieReport.video(report)
+                val cinema = report?.optJSONObject("cinema")
+                if (route != null && !route.matches(page, stream.contentId, cinema?.optString("series").orEmpty(),
+                        cinema?.optInt("season") ?: 0, cinema?.optInt("episode") ?: 0)) return@evaluateJavascript
                 if (current?.protectedContent == true || (!selected && (current?.matches(stream.url) != true ||
-                        automatic && (!current.playing || !current.userSelected)))) {
+                        automatic && (!current.playing || (route == null && !current.userSelected))))) {
                     if (!automatic) android.widget.Toast.makeText(activity, R.string.movie_changed,
                         android.widget.Toast.LENGTH_SHORT).show()
                     return@evaluateJavascript
@@ -83,11 +96,21 @@ class BrowserPlayback(private val activity: Activity, private val web: WebView) 
                 val active = report?.optJSONObject("playback")
                 val positions = (0 until minOf(rows?.length() ?: 0, 12)).mapNotNull { rows?.optJSONObject(it) }
                 val point = PlaybackHandoff.point(stream.url, active, positions) { it.optString("source") }
+                val same = current?.source == stream.url
+                val info = cinema.takeIf { same }
+                val details = PageCinema.details(info).apply {
+                    putBoolean("exclude", cinema?.optBoolean("exclude") == true ||
+                        (current != null && !current.eligible && !same))
+                }
+                following = PageCinema.next(page,info)
                 val target = Intent(activity, PlayerActivity::class.java)
                     .putExtra("url", stream.url)
                     .putExtra("referer", stream.referer ?: page.takeUnless { automatic })
                     .putExtra("media_mime", stream.mimeType)
-                    .putExtra("page", page).putExtra("title", title)
+                    .putExtra("page", page).putExtra("title", PageCinema.title(info,title))
+                    .putExtra("cinema_details", details)
+                    .putExtra("has_next_episode", following != null)
+                    .putExtra("auto_next", autoNext)
                     .putExtra("from_home", fromHome && (wanted == null || wanted == stream.contentId))
                     .putExtra("web_source", point?.optString("source"))
                     .putExtra("web_choice_count", streams.size)

@@ -315,6 +315,48 @@ object StoreSelfCheck {
                         check(history.list(main.id).single().position == 10_000L)
                     } finally { history.clear(main.id) }
                 }
+                test("later_promotes_to_playback_and_retains_episode_details") {
+                    val id = "a".repeat(64)
+                    val data = android.os.Bundle().apply {
+                        putString("series","Север"); putInt("episode",2); putInt("season",1)
+                    }
+                    history.save(main.id,"Маяк", page,0,0, contentId = id, details = data, later = true)
+                    history.save(main.id,"Маяк", page,0,0, contentId = id, details = data, later = true)
+                    val bookmark = history.list(main.id,false).single()
+                    check(bookmark.later && history.list(main.id).isEmpty())
+                    check(!history.setCompleted(bookmark,true))
+                    history.save(main.id,"Маяк",page,100_000,900_000,contentId = id)
+                    history.save(main.id,"Маяк",page,120_000,900_000,contentId = id)
+                    val episode = history.list(main.id,false).single()
+                    check(!episode.later && episode.info.series=="Север" && episode.info.episode==2)
+                    check(!history.removeIfCurrent(bookmark))
+                    history.clear(main.id)
+                }
+                test("one_press_launch_is_single_use_and_profile_scoped") {
+                    val gate = app.momiji.home.media.CinemaLaunch
+                    val mark = checkNotNull(history.find(other.id,page))
+                    val wrong = gate.issue(mark)
+                    check(!gate.accept(wrong, main.id,page,mark.contentId))
+                    val token = gate.issue(mark)
+                    check(gate.accept(token,other.id,page,mark.contentId))
+                    check(!gate.accept(token,other.id,page,mark.contentId))
+                }
+                test("version_one_watch_database_upgrades_without_losing_positions") {
+                    val legacy = "momiji_v1_${UUID.randomUUID()}.db"
+                    try {
+                        context.openOrCreateDatabase(legacy,Context.MODE_PRIVATE,null).use { db ->
+                            db.execSQL("CREATE TABLE progress (profile TEXT NOT NULL,id TEXT NOT NULL,title TEXT NOT NULL,page TEXT NOT NULL,position INTEGER NOT NULL,duration INTEGER NOT NULL,updated INTEGER NOT NULL,completed INTEGER NOT NULL,PRIMARY KEY(profile,id))")
+                            db.execSQL("CREATE INDEX recent_progress ON progress(profile,updated DESC)")
+                            db.execSQL("INSERT INTO progress VALUES(?,?,?,?,?,?,?,?)",arrayOf(main.id,"id","Старая серия",page,60000,900000,50,0))
+                            db.version = 1
+                        }
+                        WatchHistory(context,legacy).use { db ->
+                            val saved = db.list(main.id).single()
+                            check(saved.position == 60_000L && !saved.later && !saved.hasPoster)
+                            check(db.setCompleted(saved,true))
+                        }
+                    } finally { context.deleteDatabase(legacy) }
+                }
                 test("watch_validation_and_bounded_retention") {
                     check(!WatchHistory.validPage("javascript:alert(1)"))
                     check(!WatchHistory.validPage("file:///data/secret"))

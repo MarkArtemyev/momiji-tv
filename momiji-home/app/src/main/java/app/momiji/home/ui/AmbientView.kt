@@ -63,6 +63,8 @@ class AmbientView(context: Context) : View(context) {
     private val angularVelocity = FloatArray(MAX_PARTICLES)
     private val opacity = FloatArray(MAX_PARTICLES)
     private var effect = AmbientEffect.OFF
+    internal var villageScene: HomeBackdrop? = null
+    private var village: WinterVillage? = null
     private var intensity = 1
     private var speed = 1f
     private var tintRgb = DEFAULT_TINT and 0x00ffffff
@@ -131,6 +133,7 @@ class AmbientView(context: Context) : View(context) {
             AmbientEffect.STARS -> when (nextIntensity) { 0 -> 12; 1 -> 22; else -> 32 }
             AmbientEffect.SNOW -> when (nextIntensity) { 0 -> 12; 1 -> 22; else -> 32 }
         }
+        if (effect == AmbientEffect.SNOW && villageScene != null && village == null) village = WinterVillage()
         if (changedPattern) resetParticles()
         reconcileClock()
         // OFF needs a single clear while visible, never a self-sustaining invalidation loop.
@@ -165,6 +168,8 @@ class AmbientView(context: Context) : View(context) {
         requireMainThread()
         if (closed) return
         closed = true
+        villageScene = null
+        village = null
         running = false
         count = 0
         stopClock()
@@ -243,6 +248,7 @@ class AmbientView(context: Context) : View(context) {
     }
 
     private fun advance(dt: Float) {
+        if (villageScene != null) village?.advance(dt)
         var i = 0
         while (i < count) {
             phase[i] += phaseRate[i] * dt
@@ -281,6 +287,8 @@ class AmbientView(context: Context) : View(context) {
         if (closed || effect == AmbientEffect.OFF || width == 0 || height == 0) return
         val w = width.toFloat()
         val h = height.toFloat()
+        if (effect == AmbientEffect.SNOW && villageScene?.winterReady == true)
+            village?.draw(canvas, w, h, intensity)
         var i = 0
         while (i < count) {
             val px = x[i] * w
@@ -321,12 +329,22 @@ class AmbientView(context: Context) : View(context) {
                     }
                 }
                 AmbientEffect.SNOW -> {
-                    val radius = size[i] * 1.1f * density
+                    val radius = size[i] * (if (i % 5 == 0) 1.65f else 1.1f) * density
                     val alpha = (opacity[i] * (145f + 40f * pulse)).toInt()
                     paint.color = tintRgb or ((alpha / 6) shl 24)
                     canvas.drawCircle(px, py, radius * 1.9f, paint)
                     paint.color = tintRgb or (alpha shl 24)
-                    canvas.drawCircle(px, py, radius, paint)
+                    if (i % 5 == 0) {
+                        val saved = canvas.save()
+                        canvas.translate(px, py)
+                        canvas.rotate(phase[i] * 57.296f)
+                        paint.strokeWidth = density * .68f
+                        for (arm in 0 until 3) {
+                            canvas.drawLine(-radius, 0f, radius, 0f, paint)
+                            canvas.rotate(60f)
+                        }
+                        canvas.restoreToCount(saved)
+                    } else canvas.drawCircle(px, py, radius, paint)
                 }
                 AmbientEffect.OFF -> Unit
             }

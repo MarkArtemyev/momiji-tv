@@ -86,6 +86,11 @@ class MainActivity : Activity(), RemoteControl.Target {
     private var savedBrowser: Bundle? = null
     private var requested: Intent? = null
     private var refreshFromPlayer = false
+    private var nextFromPlayer = false
+    private var fastRoute: CinemaRoute? = null
+    private var routeUntil = 0L
+    private var routeAfterEpoch = 0L
+    private var requestNumber = 0
     private var voiceResult: String? = null
     private var restoredTab: BrowserPage? = null
     private var clearBackStack = false
@@ -237,11 +242,35 @@ class MainActivity : Activity(), RemoteControl.Target {
         val request = requested ?: return false
         requested = null
         val url = externalUrl(request) ?: return false
+        val serial = ++requestNumber
+        fastRoute = null
+        val epoch = pageEpoch
+        val token = request.getStringExtra("momiji_ticket")
+        val content = request.getStringExtra("momiji_content").orEmpty()
+        if (token?.length == 36 && content.matches(Regex("[a-f0-9]{64}"))) {
+            val data = Bundle().apply {
+                putString("ticket",token); putString("contentId",content); putString("page",url)
+            }
+            profiles.cinema("launch",session?.scope,data) { ok ->
+                if (ok && serial == requestNumber && resumed && !toolbarOpen && !handingOff)
+                    armRoute(CinemaRoute(url,content), epoch)
+            }
+        }
         externalNavigationPending = true
         playback.external(request, url)
         if (toolbarOpen) hideToolbar()
         load(url)
         return true
+    }
+
+    private fun armRoute(route: CinemaRoute, previousEpoch: Long) {
+        if (route.page == web.url && route.content == suggested?.contentId && pageEpoch > previousEpoch) {
+            dismissOffer()
+            radar.reset()
+        }
+        fastRoute = route
+        routeUntil = SystemClock.elapsedRealtime() + 25_000
+        routeAfterEpoch = previousEpoch
     }
 
     private fun bindProfile(scope: String?) {
@@ -273,7 +302,12 @@ class MainActivity : Activity(), RemoteControl.Target {
         }
         refreshFromPlayer = false
         voiceResult = null
+        val following = if (nextFromPlayer && !changed && requested == null) playback.takeNext() else null
+        nextFromPlayer = false
+        if (following != null) requested = Intent(Intent.ACTION_VIEW, Uri.parse(following.page))
+        val before = pageEpoch
         val external = openRequestedPage()
+        if (following != null && external) armRoute(following, before)
         if (firstStart && !external) {
             saved?.getString("url")?.let { applySite(it) }
             val restored = saved?.getBundle("web_state")?.let { web.restoreState(it) }
@@ -328,6 +362,7 @@ class MainActivity : Activity(), RemoteControl.Target {
 
     override fun onPause() {
         resumed = false
+        fastRoute = null
         radar.suspendSampling()
         dismissOffer()
         readyForInput = false
@@ -428,6 +463,10 @@ class MainActivity : Activity(), RemoteControl.Target {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == BrowserPlayback.REQUEST && resultCode == RESULT_FIRST_USER + 40) {
+            nextFromPlayer = webAlive
+            return
+        }
         if (requestCode == BrowserPlayback.REQUEST && resultCode == RESULT_FIRST_USER) {
             refreshFromPlayer = webAlive
             return
@@ -645,7 +684,12 @@ class MainActivity : Activity(), RemoteControl.Target {
         fun item(label: String, run: () -> Unit) { actions.add(label to run) }
         item(getString(R.string.reload)) { web.reload(); hideToolbar() }
         if (site != null) {
+            item("Смотреть позже · сохранить в Home") { saveForLater() }
             item(getString(R.string.movie_all)) { openPlayer(all = true) }
+            item(if (store.autoNext) "Отключить автопереход к следующей серии" else "Автоматически включать следующую серию на сайте") {
+                store.autoNext = !store.autoNext
+                say(if (store.autoNext) "Переход к следующей серии включён" else "Автопереход выключен")
+            }
             item(getString(if (store.autoMovie) R.string.movie_auto_disable else R.string.movie_auto_enable)) {
                 store.autoMovie = !store.autoMovie
                 say(getString(if (store.autoMovie) R.string.movie_auto_on else R.string.movie_auto_off))
@@ -690,6 +734,7 @@ class MainActivity : Activity(), RemoteControl.Target {
             if (onHome) renderHome()
         }
         item(getString(R.string.remote_title)) { connectRemote() }
+        item("Обновления Momiji") { app.momiji.update.UpdateChecker.show(this) }
         optionsDialog = AlertDialog.Builder(this).setTitle(site ?: getString(R.string.browser_options))
             .setItems(actions.map { it.first }.toTypedArray()) { _, which ->
                 if (site == store.site && webAlive && readyForInput) actions[which].second()
@@ -702,6 +747,32 @@ class MainActivity : Activity(), RemoteControl.Target {
         pendingMovie = null
         playback.dismiss()
         media.clear()
+    }
+
+    private fun saveForLater() {
+        val page = web.url ?: return
+        val epoch = pageEpoch
+        web.evaluateJavascript("window.__momijiPage && window.__momijiPage.state(true)") { raw ->
+            if (!resumed || !readyForInput || epoch != pageEpoch || page != web.url) return@evaluateJavascript
+            val report = MovieReport.read(runCatching { JSONObject(raw) }.getOrNull(), media)
+            val item = report.preferred
+            val scope = session?.scope
+            fun save(info: JSONObject?) {
+                if (!resumed || !readyForInput || epoch != pageEpoch || page != web.url) return
+                val data = Bundle().apply {
+                    putString("page",page); putString("title", PageCinema.title(info,titleOf(page)))
+                    putString("contentId",item?.contentId.orEmpty())
+                    putBundle("details",PageCinema.details(info))
+                }
+                profiles.cinema("later",scope,data) { ok ->
+                    say(if (ok) "Сохранено в «Кино» → «На потом»" else "Для сохранения нужен Momiji Home 0.6.0 из этого комплекта",4500)
+                }
+            }
+            if (report.details != null) save(report.details)
+            else web.evaluateJavascript("window.__momijiPage && window.__momijiPage.details(true)") {
+                save(runCatching { JSONObject(it) }.getOrNull())
+            }
+        }
     }
 
     private fun dismissOffer() {
@@ -720,6 +791,16 @@ class MainActivity : Activity(), RemoteControl.Target {
         val decision = radar.sample(video, stream, SystemClock.uptimeMillis(), store.autoMovie,
             stream != null && media.observedVideo(stream.url))
         if (stream == null || video == null) return
+        val route = fastRoute?.takeIf {
+            SystemClock.elapsedRealtime() < routeUntil && pageEpoch > routeAfterEpoch &&
+                it.matches(web.url, stream.contentId, report.details?.optString("series").orEmpty(),
+                    report.details?.optInt("season") ?: 0, report.details?.optInt("episode") ?: 0) &&
+                (media.observedVideo(stream.url) || it.content.isNotEmpty() && media.observedRequest(stream.url))
+        }
+        if (decision != MovieRadar.Action.NONE && route != null) {
+            playMovie(report, automatic = true, route = route)
+            return
+        }
         when (decision) {
             MovieRadar.Action.NONE -> return
             MovieRadar.Action.START -> playMovie(report, automatic = true)
@@ -761,31 +842,23 @@ class MainActivity : Activity(), RemoteControl.Target {
         }
     }
 
-    private fun playMovie(report: MovieReport, automatic: Boolean = false, all: Boolean = false) {
+    private fun playMovie(report: MovieReport, automatic: Boolean = false, all: Boolean = false, route: CinemaRoute? = null) {
         val epoch = pageEpoch
         val preferred = report.preferred.takeUnless { all }
-        playback.choose(report.streams, titleOf(web.url ?: return), preferred, automatic,
+        playback.choose(report.streams, titleOf(web.url ?: return), preferred, automatic, route, store.autoNext,
             { webAlive && readyForInput && resumed && !handingOff && epoch == pageEpoch &&
-                (!automatic || (!toolbarOpen && hasWindowFocus() && store.autoMovie && drmRequest == null)) }
+                (!automatic || (!toolbarOpen && hasWindowFocus() && drmRequest == null &&
+                    (if (route == null) store.autoMovie else route === fastRoute && SystemClock.elapsedRealtime() < routeUntil))) }
         ) { stream ->
             handingOff = true
+            fastRoute = null
             radar.handled(stream)
             dismissOffer()
             hideToolbar()
         }
     }
 
-    private fun connectRemote() {
-        try {
-            val pairing = RemoteControl.start(applicationContext)
-            AlertDialog.Builder(this).setTitle(R.string.remote_title)
-                .setMessage(getString(R.string.remote_pair, pairing.urls.joinToString("\n"), pairing.code))
-                .setPositiveButton(R.string.remote_ready, null)
-                .setNegativeButton(R.string.remote_stop) { _, _ -> RemoteControl.stop() }.show()
-        } catch (e: Exception) {
-            say(e.message ?: getString(R.string.remote_unavailable), 6000)
-        }
-    }
+    private fun connectRemote() = RemoteControl.showPairing(this)
 
     override fun remoteInput(events: org.json.JSONArray) {
         if (!resumed || !webAlive || !readyForInput) return
@@ -882,6 +955,8 @@ class MainActivity : Activity(), RemoteControl.Target {
     }
 
     private fun showToolbar(typing: Boolean) {
+        fastRoute = null
+        requestNumber++
         resetHeld()
         pendingMovie = if (!typing) suggested?.url else null
         dismissOffer()
@@ -1336,7 +1411,10 @@ class MainActivity : Activity(), RemoteControl.Target {
                 if (restore != null && y > 0) view.post {
                     if (webAlive && view.url == url && readyForInput) view.scrollTo(0, y)
                 }
-                if (playback.hint(url)) say(getString(R.string.resume_in_player), 6500)
+                if (playback.hint(url)) {
+                    if (fastRoute == null) say(getString(R.string.resume_in_player), 6500)
+                    else say("Ищем сохранённое видео…", 3200)
+                }
                 else if (!onHome && !toolbarOpen && customView == null &&
                     hint.visibility != View.VISIBLE && !store.controlsHintShown) showControlsHint()
             }

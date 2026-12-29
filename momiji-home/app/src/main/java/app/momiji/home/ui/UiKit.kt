@@ -2,6 +2,7 @@ package app.momiji.home.ui
 
 import android.content.Context
 import android.graphics.*
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.text.StaticLayout
 import android.text.TextUtils
@@ -44,6 +45,10 @@ class HomeBackdrop(context: Context) : View(context) {
     private var mode = PerformanceMode.BALANCED
     private var closed = false
     private var scene: HomeWallpaper? = null
+    private var pictureResource = 0
+    private var lightFilter: ColorFilter? = null
+    internal var winterReady = false
+        private set
     private var requestedWallpaper: String? = null
     private var loadingWallpaper = false
     /** True when the wallpaper is an Ultra HDR photo (it carries a gain map), so the window may switch to HDR. */
@@ -51,17 +56,26 @@ class HomeBackdrop(context: Context) : View(context) {
     var onHdrChanged: ((Boolean) -> Unit)? = null
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO; setWillNotDraw(false) }
 
-    fun setWallpaper(choice: HomeWallpaper, customUri: String?) {
+    internal fun setLighting(filter: ColorFilter?) {
+        if (lightFilter === filter) return
+        lightFilter = filter
+        paint.colorFilter = filter
+        invalidate()
+    }
+
+    fun setWallpaper(choice: HomeWallpaper, customUri: String?, resource: Int = if (choice == HomeWallpaper.WINTER) R.drawable.momiji_winter else R.raw.home_wallpaper) {
         if (closed) return
         val uri = customUri.takeIf { choice == HomeWallpaper.CUSTOM }
-        if (scene == choice && requestedWallpaper == uri && (loadingWallpaper || picture != null)) return
+        if (scene == choice && pictureResource == resource && requestedWallpaper == uri && (loadingWallpaper || picture != null)) return
         scene = choice
+        pictureResource = resource
+        winterReady = false
         requestedWallpaper = uri
         updateShade()
         loadingWallpaper = true
         val request = generation.incrementAndGet()
         worker.execute {
-            val fallback = if (choice == HomeWallpaper.WINTER) R.drawable.momiji_winter else R.raw.home_wallpaper
+            val fallback = resource
             val bitmap = uri?.let { runCatching { decode(it, fallback) }.getOrNull() }
                 ?: runCatching { decode(null, fallback) }.getOrNull()
             post {
@@ -69,6 +83,7 @@ class HomeBackdrop(context: Context) : View(context) {
                 loadingWallpaper = false
                 // Do not recycle the old bitmap: a hardware display list may still use it.
                 picture = bitmap
+                winterReady = bitmap != null && choice == HomeWallpaper.WINTER && resource == R.drawable.momiji_winter
                 val hdr = android.os.Build.VERSION.SDK_INT >= 34 && bitmap?.hasGainmap() == true
                 if (hdr != hdrWallpaper) { hdrWallpaper = hdr; onHdrChanged?.invoke(hdr) }
                 crop()
@@ -181,6 +196,7 @@ class HomeTileView(context: Context, private val winter: Boolean = false) : View
     private val badgeRect = RectF()
     private val iconRect = RectF()
     private var artwork: Bitmap? = null
+    private var avatar: Drawable? = null
     private var pointerMode = false
     private var hover = false
     private var highlighted = false
@@ -237,7 +253,20 @@ class HomeTileView(context: Context, private val winter: Boolean = false) : View
         setWillNotDraw(false)
     }
 
-    fun setArtwork(bitmap: Bitmap?) { artwork = bitmap; updateCrop(); invalidate() }
+    fun setArtwork(bitmap: Bitmap?) {
+        if (artwork === bitmap) return
+        artwork = bitmap
+        if (kind == "watch") {
+            if (width > 0 && height > 0) watchCard?.update()
+        } else updateCrop()
+        invalidate()
+    }
+
+    fun setAvatar(icon: Drawable?) {
+        avatar = icon
+        updateText()
+        invalidate()
+    }
     fun setPointerMode(pointer: Boolean) {
         if (pointerMode == pointer) return
         pointerMode = pointer
@@ -257,14 +286,19 @@ class HomeTileView(context: Context, private val winter: Boolean = false) : View
     private fun updateHighlight() {
         highlighted = if (pointerMode) hover else isFocused
         animate().cancel()
-        val target = if (highlighted && !pointerMode) when (performanceMode) {
+        val motion = performanceMode != PerformanceMode.LITE && !pointerMode && android.animation.ValueAnimator.areAnimatorsEnabled()
+        val target = if (highlighted && motion) when (performanceMode) {
             PerformanceMode.LITE -> 1f
             PerformanceMode.BALANCED -> 1.045f
             PerformanceMode.CINEMA -> 1.065f
         } else 1f
-        if (performanceMode == PerformanceMode.LITE || pointerMode || !isAttachedToWindow) {
+        if (!motion || !isAttachedToWindow) {
             scaleX = target; scaleY = target
-        } else animate().scaleX(target).scaleY(target).setDuration(if (performanceMode == PerformanceMode.CINEMA) 160 else 130).start()
+        } else {
+            val anim = animate().scaleX(target).scaleY(target).setDuration(if (performanceMode == PerformanceMode.CINEMA) 160 else 130)
+            if (kind == "watch") anim.setUpdateListener { if (artwork != null) invalidate() }
+            anim.start()
+        }
         translationZ = if (highlighted) dp(2f) else 0f
         invalidate()
     }
@@ -293,7 +327,9 @@ class HomeTileView(context: Context, private val winter: Boolean = false) : View
         }
         titlePaint.textSize = dp((if (kind == "action" && height <= dp(44f)) 12f else 15f) * if (largeText) 1.12f else 1f)
         subPaint.textSize = dp(if (largeText) 11.5f else 10.5f)
-        val available = (width - dp(if (kind == "action" && height <= dp(44f)) 16f else 28f)).coerceAtLeast(0f)
+        avatar?.setBounds(dp(7f).toInt(), (height / 2 - dp(12f)).toInt(), dp(31f).toInt(), (height / 2 + dp(12f)).toInt())
+        val padding = if (avatar != null) 44f else if (kind == "action" && height <= dp(44f)) 16f else 28f
+        val available = (width - dp(padding)).coerceAtLeast(0f)
         displayTitle = TextUtils.ellipsize(title,titlePaint,available,TextUtils.TruncateAt.END).toString()
         displaySubtitle = TextUtils.ellipsize(subtitle,subPaint,available,TextUtils.TruncateAt.END).toString()
     }
@@ -395,11 +431,14 @@ class HomeTileView(context: Context, private val winter: Boolean = false) : View
 
     /** Text and paths are prepared on binding or resize, never on a focus animation frame. */
     private inner class WatchCard {
-        private val inset = dp(14f)
+        private val poster = RectF()
+        private var inset = dp(14f)
+        private var right = 0f
         private val headerY = dp(19f)
-        private val siteX = inset + dp(27f)
+        private val siteX get() = inset + dp(27f)
         private val heading = TextPaint(Paint.ANTI_ALIAS_FLAG)
         private val detail = TextPaint(Paint.ANTI_ALIAS_FLAG)
+        private val timing = TextPaint(Paint.ANTI_ALIAS_FLAG)
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val panel = Paint()
         private val symbol = Path()
@@ -413,12 +452,30 @@ class HomeTileView(context: Context, private val winter: Boolean = false) : View
             panel.shader = LinearGradient(0f, 0f, width.toFloat(), height.toFloat(),
                 if (winter) 0xff244668.toInt() else 0xff34373d.toInt(),
                 if (winter) 0xff0c1c33.toInt() else 0xff181b21.toInt(), Shader.TileMode.CLAMP)
-            val available = (width - inset * 2).toInt().coerceAtLeast(1)
+            val bitmap = artwork?.takeUnless { it.isRecycled }
+            if (bitmap != null) {
+                val posterWidth = min(height * .64f, max(dp(42f), width - dp(190f)))
+                poster.set(0f, 0f, posterWidth, height.toFloat())
+                val factor = max(posterWidth / bitmap.width, height.toFloat() / bitmap.height)
+                val sw = (posterWidth / factor).toInt().coerceIn(1, bitmap.width)
+                val sh = (height / factor).toInt().coerceIn(1, bitmap.height)
+                val left = (bitmap.width - sw) / 2
+                val top = (bitmap.height - sh) / 2
+                imageSource.set(left, top, left + sw, top + sh)
+            } else poster.setEmpty()
+            val padding = if (bitmap != null) dp(11f) else dp(14f)
+            inset = poster.right + padding
+            right = width - padding
+            val available = (right - inset).toInt().coerceAtLeast(1)
             detail.typeface = subPaint.typeface
             detail.textSize = dp(if (largeText) 14f else 12.5f)
             baselineOffset = -(detail.ascent() + detail.descent()) / 2
-            site = TextUtils.ellipsize(badge, detail, (width - inset - siteX).coerceAtLeast(0f), TextUtils.TruncateAt.MIDDLE).toString()
-            time = TextUtils.ellipsize(watchSubtitle, detail, available.toFloat(), TextUtils.TruncateAt.END).toString()
+            site = TextUtils.ellipsize(badge, detail, (right - siteX).coerceAtLeast(0f), TextUtils.TruncateAt.MIDDLE).toString()
+            timing.set(detail)
+            time = watchSubtitle
+            if (timing.measureText(time) > available && completed) time = time.replace("  ·  ", " · ")
+            if (timing.measureText(time) > available) timing.typeface = Typeface.create("sans-serif-condensed", Typeface.NORMAL)
+            time = TextUtils.ellipsize(time, timing, available.toFloat(), TextUtils.TruncateAt.MIDDLE).toString()
 
             val text = title.replace('\n', ' ').replace('\r', ' ')
             val titleHeight = height - dp(67f)
@@ -437,6 +494,13 @@ class HomeTileView(context: Context, private val winter: Boolean = false) : View
                 symbol.moveTo(cx - dp(4.5f), headerY)
                 symbol.lineTo(cx - dp(1.3f), headerY + dp(3.2f))
                 symbol.lineTo(cx + dp(4.7f), headerY - dp(3.4f))
+            } else if (subtitle == "Смотреть позже") {
+                symbol.moveTo(cx - dp(3.7f), headerY - dp(5f))
+                symbol.rLineTo(dp(7.4f), 0f)
+                symbol.rLineTo(0f, dp(10f))
+                symbol.rLineTo(-dp(3.7f), -dp(2.7f))
+                symbol.rLineTo(-dp(3.7f), dp(2.7f))
+                symbol.close()
             } else {
                 symbol.moveTo(cx - dp(2.6f), headerY - dp(4.6f))
                 symbol.lineTo(cx + dp(4.8f), headerY)
@@ -455,6 +519,15 @@ class HomeTileView(context: Context, private val winter: Boolean = false) : View
                 else -> accent
             }
             if (highlighted) canvas.drawColor(paper) else canvas.drawRect(bounds, panel)
+            val bitmap = artwork
+            if (bitmap != null && !bitmap.isRecycled && !poster.isEmpty) {
+                canvas.save()
+                canvas.clipRect(poster)
+                val zoom = 1f + (scaleX - 1f) * 1.35f
+                canvas.scale(zoom, zoom, poster.centerX(), poster.centerY())
+                canvas.drawBitmap(bitmap, imageSource, poster, imagePaint)
+                canvas.restore()
+            }
             paint.color = color
             canvas.drawCircle(inset + dp(10f), headerY, dp(10f), paint)
             paint.color = if (highlighted) paper else ink
@@ -473,17 +546,18 @@ class HomeTileView(context: Context, private val winter: Boolean = false) : View
             canvas.translate(inset, titleY)
             lines.draw(canvas)
             canvas.restore()
-            detail.color = heading.color
-            canvas.drawText(time, inset, height - dp(27f) + baselineOffset, detail)
+            timing.color = heading.color
+            canvas.drawText(time, inset, height - dp(27f) + baselineOffset, timing)
 
+            if (subtitle == "Смотреть позже") return
             val top = height - dp(14f)
             val bottom = height - dp(10f)
             val radius = dp(2f)
             paint.color = if (highlighted) 0x33071327 else 0x3dffffff
-            canvas.drawRoundRect(inset, top, width - inset, bottom, radius, radius, paint)
+            canvas.drawRoundRect(inset, top, right, bottom, radius, radius, paint)
             val fraction = if (completed) 1f else progress
             paint.color = color
-            canvas.drawRoundRect(inset, top, inset + (width - 2 * inset) * fraction, bottom, radius, radius, paint)
+            canvas.drawRoundRect(inset, top, inset + (right - inset) * fraction, bottom, radius, radius, paint)
         }
     }
 
@@ -504,7 +578,9 @@ class HomeTileView(context: Context, private val winter: Boolean = false) : View
             canvas.drawLine(cx-dp(8f),top+dp(29f),cx+dp(8f),top+dp(29f),iconPaint)
         }
         val baseline = if (kind == "input") height*.72f else height*.5f + if (hasSubtitle) 0f else dp(5f)
-        canvas.drawText(displayTitle,cx-titlePaint.measureText(displayTitle)/2,baseline,titlePaint)
+        avatar?.draw(canvas)
+        val start = if (avatar != null) dp(35f) else cx-titlePaint.measureText(displayTitle)/2
+        canvas.drawText(displayTitle,start,baseline,titlePaint)
         if (hasSubtitle) canvas.drawText(displaySubtitle,cx-subPaint.measureText(displaySubtitle)/2,baseline+dp(20f),subPaint)
     }
     override fun onDetachedFromWindow() { animate().cancel(); super.onDetachedFromWindow() }

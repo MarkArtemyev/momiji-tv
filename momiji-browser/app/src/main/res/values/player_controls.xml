@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_audio">Язык и озвучка</string>
+    <string name="player_subtitles">Субтитры</string>
+    <string name="player_speed">Скорость воспроизведения</string>
+    <string name="player_default_speed">Обычная скорость</string>
+    <string name="player_text_off">Выключены</string>
+    <string name="player_forced">Только отдельные реплики</string>
+    <string name="player_commentary">Комментарий</string>
+    <string name="player_audio_description">Тифлокомментарий</string>
+    <string name="player_channels">%1$d кан.</string>
+    <string name="player_reset">Вернуть автоподбор</string>
+    <string name="player_reset_done">Качество, звук и субтитры снова выбираются автоматически.</string>
+    <string name="player_current_only">Выбор действует до закрытия видео. Профиль или данные дорожки недоступны.</string>
+    <string name="player_tracks_changed">Состав дорожек изменился. Выбери дорожку ещё раз.</string>
+    <string name="player_match_unavailable">Сохранённый вариант недоступен. Сейчас действует автоподбор.</string>
+    <string name="player_track_note">Запомню для этого профиля и сайта, если у следующего видео есть такая дорожка.</string>
+    <string name="player_track_standalone">Запомню для этого сайта на устройстве, если у следующего видео есть такая дорожка.</string>
+    <string name="player_track_session">Сейчас выбор действует только для этого видео.</string>
+    <string name="player_no_tracks">У этого видео нет доступных дорожек этого типа.</string>
+    <string name="player_episode_finished">Серия закончилась</string>
+    <string name="player_next_episode">Следующая серия</string>
+    <string name="player_stay">Остаться</string>
+    <string name="player_next_countdown">Следующая серия откроется через %1$d с</string>
+    <string name="player_next_manual">Перейти к следующей серии на сайте?</string>
+    <string name="remote_instructions">Открой этот адрес на телефоне или компьютере в той же сети.\n\n%1$s\n\nКод на 5 минут    %2$s\n\nИспользуй доверенную сеть. Соединение по HTTP не шифруется.</string>
+    <string name="remote_connected">Пульт подключён</string>
+    <string name="remote_paired_status">Пульт управляет открытым окном Momiji. Новый код отключит подключённое устройство.</string>
+    <string name="remote_new_code">Новый код</string>
+</resources>

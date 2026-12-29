@@ -2,6 +2,9 @@ package app.momiji.tv
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.animation.ValueAnimator
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -38,7 +41,9 @@ import androidx.media3.session.SessionCommands
 import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.R as PlayerUi
+import app.momiji.tv.PlayerPreferencePolicy.Kind
 import java.net.URI
+import java.util.Locale
 
 /** Optional native playback for discoverable HTTP media; the web player remains the fallback. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -50,6 +55,7 @@ class PlayerActivity : Activity(), RemoteControl.Target {
     private lateinit var frameRate: FrameRateMatcher
     private var progressStore: PlaybackStore? = null
     private lateinit var homeHistory: HomeHistoryClient
+    private lateinit var trackPreferences: PlayerTrackPreferences
     private var historySession: HomeHistoryClient.Session? = null
     private var historyResolved = false
     private var playbackScope = PlaybackScopePolicy.PENDING
@@ -70,6 +76,8 @@ class PlayerActivity : Activity(), RemoteControl.Target {
     private var bandwidthEstimate = 0L
     private var stats = PlaybackStatsListener(false, null)
     private var optionsDialog: AlertDialog? = null
+    private var nextEpisodeDialog: AlertDialog? = null
+    private var nextEpisodeAt = 0L
     private var pointerActive = false
     private var pointerX = Float.NaN
     private var pointerY = Float.NaN
@@ -97,7 +105,7 @@ class PlayerActivity : Activity(), RemoteControl.Target {
         homeHistory = HomeHistoryClient(this)
         homeHistory.resolve(page,if (episode != null) "$episode · $title" else title,request.profile,
             captureActive=request.kind == PlaybackScopePolicy.RequestKind.FRESH,
-            contentId=PlaybackIdentity.id(uri.toString())) { result ->
+            contentId=PlaybackIdentity.id(uri.toString()), details=intent.getBundleExtra("cinema_details")) { result ->
             if (isDestroyed || isFinishing) return@resolve
             val decision=PlaybackScopePolicy.decide(request,saved,uri.toString(),page,result.home,
                 result.session?.profile,result.session?.page)
@@ -105,6 +113,8 @@ class PlayerActivity : Activity(), RemoteControl.Target {
             capturedProfile=historySession?.profile
             capturedPage=historySession?.page
             playbackScope=decision.scope
+            trackPreferences = PlayerTrackPreferences(this,
+                PlayerPreferencePolicy.siteKey(page ?: uri.toString(), capturedProfile, decision.standalone))
             progressStore=decision.localKey?.let { PlaybackStore(this,it) }
             if (decision.standalone) migrateStandaloneProgress(uri.toString())
             position=when {
@@ -122,6 +132,13 @@ class PlayerActivity : Activity(), RemoteControl.Target {
             setShowNextButton(false)
             setShowPreviousButton(false)
             controllerShowTimeoutMs = 4000
+            setControllerAnimationEnabled(ValueAnimator.areAnimatorsEnabled())
+            findViewById<View>(PlayerUi.id.exo_controls_background)?.background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xbf071327.toInt(), 0x09071327, 0x00071327, 0x12071327, 0xc5071327.toInt()))
+            // Both the TV menu and Media3's shortcuts go through the same track selection.
+            findViewById<View>(PlayerUi.id.exo_subtitle)?.setOnClickListener { showTracks(Kind.TEXT) }
+            findViewById<View>(PlayerUi.id.exo_settings)?.setOnClickListener { showOptions() }
             findViewById<View>(PlayerUi.id.exo_bottom_bar)?.setBackgroundColor(getColor(R.color.player_rail))
             findViewById<TextView>(PlayerUi.id.exo_position)?.setTextColor(getColor(R.color.snow))
             findViewById<TextView>(PlayerUi.id.exo_duration)?.setTextColor(getColor(R.color.hint))
@@ -161,13 +178,50 @@ class PlayerActivity : Activity(), RemoteControl.Target {
         root.addView(menu, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
             topMargin = (18 * d).toInt(); rightMargin = (18 * d).toInt()
         })
+        val heading = TextView(this).apply {
+            text = title.take(160)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            textSize = 20f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(getColor(R.color.snow))
+            setShadowLayer(5 * d, 0f, d, 0xdd071327.toInt())
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        root.addView(heading, FrameLayout.LayoutParams(-1, (48 * d).toInt(), Gravity.TOP or Gravity.START).apply {
+            topMargin = (18 * d).toInt()
+            marginStart = (26 * d).toInt()
+            marginEnd = (245 * d).toInt()
+        })
         cursor.bringToFront()
         view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
-            menu.visibility = visibility
-            if (visibility != View.VISIBLE && menu.hasFocus()) view.requestFocus()
+            val visible = visibility == View.VISIBLE
+            if (!visible && menu.hasFocus()) view.requestFocus()
+            menu.isFocusable = visible
+            menu.isClickable = visible
+            fadeOverlay(heading, visible)
+            fadeOverlay(menu, visible)
         })
+        heading.visibility = View.INVISIBLE
+        menu.visibility = View.INVISIBLE
         setContentView(root)
         view.requestFocus()
+    }
+
+    private fun fadeOverlay(overlay: View, visible: Boolean) {
+        overlay.animate().cancel()
+        val target = if (visible) 1f else 0f
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            overlay.visibility = if (visible) View.VISIBLE else View.INVISIBLE
+            overlay.alpha = target
+            return
+        }
+        if (visible && overlay.visibility != View.VISIBLE) {
+            overlay.alpha = 0f
+            overlay.visibility = View.VISIBLE
+        }
+        overlay.animate().alpha(target).setDuration(if (visible) 160L else 270L)
+            .withEndAction { if (!visible) overlay.visibility = View.INVISIBLE }.start()
     }
 
     /** Previous versions hashed the complete URL, first without a scope and later with one.
@@ -223,6 +277,9 @@ class PlayerActivity : Activity(), RemoteControl.Target {
                     }
                 })
                 p.addListener(object : Player.Listener {
+                    override fun onTracksChanged(tracks: Tracks) {
+                        if (started && !isFinishing) trackPreferences.restore(p, tracks)
+                    }
                     override fun onIsPlayingChanged(isPlaying: Boolean) { view.keepScreenOn = isPlaying }
                     override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                         if (reason == Player.DISCONTINUITY_REASON_SEEK) {
@@ -256,6 +313,9 @@ class PlayerActivity : Activity(), RemoteControl.Target {
                         }
                         if (playbackState == Player.STATE_ENDED && !seekOnReady && !p.isCurrentMediaItemLive) {
                             progressStore?.clear(); homeHistory.save(historySession,p.currentPosition,p.duration,ended=true)
+                            if (intent.getBooleanExtra("has_next_episode", false)) showNextEpisode()
+                        } else if (playbackState != Player.STATE_ENDED) {
+                            nextEpisodeDialog?.dismiss()
                         }
                     }
                     override fun onPlayerError(error: PlaybackException) {
@@ -278,6 +338,7 @@ class PlayerActivity : Activity(), RemoteControl.Target {
 
     override fun onPause() {
         foreground = false
+        stopCountdown()
         RemoteControl.detach(this)
         if (::root.isInitialized) root.removeCallbacks(checkpoint)
         saveProgress()
@@ -430,6 +491,10 @@ class PlayerActivity : Activity(), RemoteControl.Target {
         optionsDialog?.dismiss()
         optionsDialog = dialog
         dialog.setOnDismissListener {
+            if (nextEpisodeDialog === dialog) {
+                stopCountdown()
+                nextEpisodeDialog = null
+            }
             if (optionsDialog === dialog) { optionsDialog = null; attachCursor(root) }
         }
         dialog.setOnKeyListener { _, key, _ ->
@@ -489,25 +554,87 @@ class PlayerActivity : Activity(), RemoteControl.Target {
         event.recycle()
     }
 
-    private fun showOptions() {
-        if (player == null) return
-        showDialog(AlertDialog.Builder(this).setTitle(R.string.video_options)
-            .setItems(arrayOf(getString(R.string.video_quality), getString(R.string.video_restart), getString(R.string.video_stats))) { _, choice ->
-                when (choice) {
-                    0 -> showQuality()
-                    1 -> {
-                        handoffPending = false
-                        progressStore?.clear()
-                        homeHistory.forget(historySession)
-                        position = 0L
-                        player?.seekToDefaultPosition()
-                    }
-                    2 -> showStats()
-                }
-            }.setNegativeButton(android.R.string.cancel, null).create())
+    private fun stopCountdown() {
+        if (::root.isInitialized) root.removeCallbacks(nextTick)
+        nextEpisodeAt = 0L
+        nextEpisodeDialog?.setMessage(getString(R.string.player_next_manual))
     }
 
-    private data class VideoChoice(val group: Tracks.Group, val track: Int, val format: Format)
+    private fun openNextEpisode() {
+        if (!foreground || isFinishing || player?.playbackState != Player.STATE_ENDED ||
+            !intent.getBooleanExtra("has_next_episode", false)) return
+        stopCountdown()
+        setResult(RESULT_FIRST_USER + 40)
+        finish()
+    }
+
+    private val nextTick = object : Runnable {
+        override fun run() {
+            val dialog = nextEpisodeDialog ?: return
+            if (!dialog.isShowing || !foreground || isFinishing || nextEpisodeAt == 0L) return
+            val left = nextEpisodeAt - SystemClock.elapsedRealtime()
+            if (left <= 0L) {
+                if (dialog.window?.decorView?.hasWindowFocus() == true) openNextEpisode() else stopCountdown()
+                return
+            }
+            dialog.setMessage(getString(R.string.player_next_countdown, (left + 999L) / 1000L))
+            root.postDelayed(this, minOf(1000L, left))
+        }
+    }
+
+    private fun showNextEpisode() {
+        if (!foreground || isFinishing || nextEpisodeDialog?.isShowing == true) return
+        val dialog = AlertDialog.Builder(this).setTitle(R.string.player_episode_finished)
+            .setMessage(R.string.player_next_manual)
+            .setPositiveButton(R.string.player_next_episode) { _, _ -> openNextEpisode() }
+            .setNegativeButton(R.string.player_stay, null).create()
+        nextEpisodeDialog = dialog
+        showDialog(dialog)
+        if (intent.getBooleanExtra("auto_next", false)) {
+            // OK alone cancels the timer. Pause, BACK or backgrounding cancels it too.
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus()
+            nextEpisodeAt = SystemClock.elapsedRealtime() + 10_000L
+            nextTick.run()
+        }
+    }
+
+    private fun showOptions() {
+        val p = player ?: return
+        val actions = mutableListOf<Pair<Int, () -> Unit>>()
+        fun option(label: Int, action: () -> Unit) { actions.add(label to action) }
+        option(R.string.video_quality) { showTracks(Kind.VIDEO) }
+        option(R.string.player_audio) { showTracks(Kind.AUDIO) }
+        option(R.string.player_subtitles) { showTracks(Kind.TEXT) }
+        option(R.string.player_speed) { showSpeed() }
+        option(R.string.video_restart) {
+            handoffPending = false
+            progressStore?.clear()
+            homeHistory.forget(historySession)
+            position = 0L
+            p.seekToDefaultPosition()
+            p.play()
+        }
+        option(R.string.remote_title) { RemoteControl.showPairing(this) }
+        option(R.string.video_stats) { showStats() }
+        option(R.string.player_reset) {
+            trackPreferences.reset(p)
+            Toast.makeText(this, R.string.player_reset_done, Toast.LENGTH_SHORT).show()
+        }
+        showDialog(AlertDialog.Builder(this).setTitle(R.string.video_options)
+            .setItems(actions.map { getString(it.first) }.toTypedArray()) { _, choice -> actions[choice].second() }
+            .setNegativeButton(android.R.string.cancel, null).create())
+    }
+
+    private fun showSpeed() {
+        val p = player ?: return
+        val rates = listOf(.25f, .5f, .75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+        val labels = rates.map { if (it == 1f) getString(R.string.player_default_speed) else "${it.toString().replace('.', ',')}×" }
+        showDialog(AlertDialog.Builder(this).setTitle(R.string.player_speed)
+            .setSingleChoiceItems(labels.toTypedArray(), rates.indexOf(p.playbackParameters.speed)) { dialog, index ->
+                p.setPlaybackSpeed(rates[index])
+                dialog.dismiss()
+            }.setNegativeButton(android.R.string.cancel, null).create())
+    }
 
     private fun formatLabel(format: Format): String {
         val size = if (format.height > 0) "${format.height}p" else format.sampleMimeType?.substringAfter('/') ?: getString(R.string.video_unknown)
@@ -516,28 +643,79 @@ class PlayerActivity : Activity(), RemoteControl.Target {
         return size + fps + rate
     }
 
-    private fun showQuality() {
+    private fun trackLabel(kind: Kind, format: Format, index: Int): String {
+        if (kind == Kind.VIDEO) return formatLabel(format)
+        val parts = mutableListOf<String>()
+        val language = format.language?.takeUnless { it.isBlank() || it == "und" }
+        language?.let {
+            val ru = Locale.forLanguageTag("ru")
+            val name = Locale.forLanguageTag(it).getDisplayName(ru)
+            parts += name.ifBlank { it }.replaceFirstChar { c -> c.titlecase(ru) }
+        }
+        format.label?.trim()?.take(64)?.takeIf { label ->
+            label.isNotBlank() && parts.none { it.equals(label, ignoreCase = true) }
+        }?.let { parts += it }
+        if (parts.isEmpty()) parts += getString(R.string.video_track, index + 1)
+        if (format.roleFlags and C.ROLE_FLAG_COMMENTARY != 0) parts += getString(R.string.player_commentary)
+        if (format.roleFlags and C.ROLE_FLAG_DESCRIBES_VIDEO != 0) parts += getString(R.string.player_audio_description)
+        if (kind == Kind.TEXT && format.selectionFlags and C.SELECTION_FLAG_FORCED != 0)
+            parts += getString(R.string.player_forced)
+        if (kind == Kind.AUDIO && format.channelCount > 0)
+            parts += getString(R.string.player_channels, format.channelCount)
+        return parts.joinToString(" · ")
+    }
+
+    private fun showTracks(kind: Kind) {
         val p = player ?: return
-        val choices = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }.flatMap { group ->
-            (0 until group.length).filter { group.isTrackSupported(it) }.map { VideoChoice(group, it, group.getTrackFormat(it)) }
-        }.sortedWith(compareByDescending<VideoChoice> { it.format.height }.thenByDescending { it.format.bitrate })
-        if (choices.isEmpty()) {
-            showDialog(AlertDialog.Builder(this).setTitle(R.string.video_quality).setMessage(R.string.video_quality_loading)
+        val choices = trackPreferences.choices(p.currentTracks, kind)
+        val title = when (kind) {
+            Kind.VIDEO -> R.string.video_quality
+            Kind.AUDIO -> R.string.player_audio
+            Kind.TEXT -> R.string.player_subtitles
+        }
+        if (choices.isEmpty() && !trackPreferences.hasSaved(kind)) {
+            val message = if (p.currentTracks.groups.isEmpty()) R.string.video_quality_loading else R.string.player_no_tracks
+            showDialog(AlertDialog.Builder(this).setTitle(title).setMessage(message)
                 .setPositiveButton(android.R.string.ok, null).create())
             return
         }
-        val labels = arrayOf(getString(R.string.video_quality_auto)) + choices.mapIndexed { index, choice ->
-            val label = formatLabel(choice.format)
-            if (choices.count { formatLabel(it.format) == label } > 1) "$label · ${getString(R.string.video_track, index + 1)}" else label
+        val text = kind == Kind.TEXT
+        val disabled = text && C.TRACK_TYPE_TEXT in p.trackSelectionParameters.disabledTrackTypes
+        val overrides = p.trackSelectionParameters.overrides.values
+        val current = choices.indexOfFirst { it.asOverride() in overrides }
+        val auto = when {
+            !disabled && current < 0 && trackPreferences.hasSaved(kind) -> R.string.player_match_unavailable
+            !trackPreferences.canSave -> R.string.player_track_session
+            capturedProfile == null -> R.string.player_track_standalone
+            else -> R.string.player_track_note
         }
-        val override = p.trackSelectionParameters.overrides.values.firstOrNull { it.type == C.TRACK_TYPE_VIDEO }
-        val current = choices.indexOfFirst { override != null && override.mediaTrackGroup == it.group.mediaTrackGroup && override.trackIndices.contains(it.track) } + 1
-        showDialog(AlertDialog.Builder(this).setTitle(R.string.video_quality)
-            .setSingleChoiceItems(labels, if (override == null) 0 else current) { dialog, which ->
-                val builder = p.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-                if (which > 0) choices[which - 1].let { builder.setOverrideForType(TrackSelectionOverride(it.group.mediaTrackGroup, it.track)) }
-                p.trackSelectionParameters = builder.build()
+        val labels = mutableListOf(getString(R.string.video_quality_auto))
+        if (text) labels += getString(R.string.player_text_off)
+        val offset = labels.size
+        val names = choices.mapIndexed { index, choice -> trackLabel(kind, choice.format, index) }
+        val counts = names.groupingBy { it }.eachCount()
+        names.forEachIndexed { index, label ->
+            labels += if (counts.getValue(label) > 1) "$label · ${getString(R.string.video_track, index + 1)}" else label
+        }
+        val checked = when { disabled -> 1; current < 0 -> 0; else -> current + offset }
+        val header = TextView(this).apply {
+            val d = resources.displayMetrics.density
+            setPadding((24*d).toInt(), (18*d).toInt(), (24*d).toInt(), (12*d).toInt())
+            textSize = 15f
+            setTextColor(getColor(R.color.hint))
+            this.text = getString(title) + "\n" + getString(auto)
+        }
+        showDialog(AlertDialog.Builder(this).setCustomTitle(header)
+            .setSingleChoiceItems(labels.toTypedArray(), checked) { dialog, which ->
+                val result = trackPreferences.choose(p, kind, choices.getOrNull(which - offset), text && which == 1)
                 dialog.dismiss()
+                when (result) {
+                    PlayerTrackPreferences.Result.SAVED -> Unit
+                    PlayerTrackPreferences.Result.STALE ->
+                        Toast.makeText(this, R.string.player_tracks_changed, Toast.LENGTH_SHORT).show()
+                    PlayerTrackPreferences.Result.CURRENT_ONLY ->
+                        Toast.makeText(this, R.string.player_current_only, Toast.LENGTH_LONG).show()
+                }
             }.setNegativeButton(android.R.string.cancel, null).create())
     }
 
@@ -562,9 +740,36 @@ class PlayerActivity : Activity(), RemoteControl.Target {
             .setPositiveButton(android.R.string.ok, null).create())
     }
 
+    /** Deliberately omit titles, origins, profile data, track labels and credentials.
+     *  Read by the paired remote on the Android main thread only. */
+    override fun remoteStatus(): org.json.JSONObject {
+        val status = org.json.JSONObject().put("screen", "player")
+        val p = player ?: return status.put("ready", false)
+        val available = p.currentTracks.groups.filter { it.isSupported }.map { it.type }.toSet()
+        val seekable = p.isCurrentMediaItemSeekable && !p.isCurrentMediaItemLive && p.duration > 0
+        status.put("ready", p.playerError == null && p.playbackState != Player.STATE_IDLE)
+            .put("playing", p.playWhenReady && p.playbackState != Player.STATE_ENDED)
+            .put("seekable", seekable)
+            .put("audio", C.TRACK_TYPE_AUDIO in available)
+            .put("quality", C.TRACK_TYPE_VIDEO in available)
+            .put("subtitles", C.TRACK_TYPE_TEXT in available)
+            .put("next", nextEpisodeDialog?.isShowing == true)
+        if (seekable) status.put("position", p.currentPosition.coerceIn(0L, p.duration)).put("duration", p.duration)
+        return status
+    }
+
+    private fun togglePlayback(p: ExoPlayer) {
+        if (p.playbackState == Player.STATE_ENDED) {
+            nextEpisodeDialog?.dismiss()
+            p.seekToDefaultPosition()
+            p.play()
+        } else if (frameRate.cancelHold() || p.playWhenReady) p.pause() else p.play()
+    }
+
     override fun remoteInput(events: org.json.JSONArray) {
         val p = player ?: return
         for (i in 0 until events.length().coerceAtMost(20)) {
+            if (!foreground || isFinishing || player !== p) return
             val e = events.optJSONObject(i) ?: continue
             when (e.optString("type")) {
                 "move" -> {
@@ -602,15 +807,30 @@ class PlayerActivity : Activity(), RemoteControl.Target {
                         else if (y > 0) p.seekForward() else if (y < 0) p.seekBack()
                     }
                 }
+                "seek" -> {
+                    val fraction = e.optDouble("fraction")
+                    if (fraction.isFinite() && fraction in 0.0..1.0 && p.duration > 0 &&
+                        p.isCurrentMediaItemSeekable && !p.isCurrentMediaItemLive && p.playerError == null) {
+                        p.seekTo((fraction * p.duration).toLong())
+                        view.showController()
+                    }
+                }
                 "command" -> when (e.optString("command")) {
-                    "back" -> optionsDialog?.takeIf { it.isShowing }?.dismiss() ?: finish()
+                    "back" -> optionsDialog?.takeIf { it.isShowing }?.cancel() ?: finish()
                     "home" -> finish()
-                    "menu" -> showOptions()
-                    "play_pause" -> if (p.isPlaying) p.pause() else p.play()
+                    "menu" -> if (p.playerError == null) showOptions()
+                    "play_pause" -> togglePlayback(p)
                     "seek_back" -> p.seekBack()
                     "seek_forward" -> p.seekForward()
+                    "audio" -> if (p.playerError == null) showTracks(Kind.AUDIO)
+                    "subtitles" -> if (p.playerError == null) showTracks(Kind.TEXT)
+                    "quality" -> if (p.playerError == null) showTracks(Kind.VIDEO)
+                    "speed" -> if (p.playerError == null) showSpeed()
+                    "stats" -> if (p.playerError == null) showStats()
+                    "next" -> if (nextEpisodeDialog?.isShowing == true) openNextEpisode()
+                    "stay" -> nextEpisodeDialog?.dismiss()
                 }
-                "text" -> if (e.optString("text") == " ") { if (p.isPlaying) p.pause() else p.play() }
+                "text" -> if (e.optString("text") == " ") togglePlayback(p)
                 "key" -> {
                     val key = when (e.optString("key")) {
                         "ArrowLeft" -> KeyEvent.KEYCODE_DPAD_LEFT
@@ -618,7 +838,7 @@ class PlayerActivity : Activity(), RemoteControl.Target {
                         "ArrowUp" -> KeyEvent.KEYCODE_DPAD_UP
                         "ArrowDown" -> KeyEvent.KEYCODE_DPAD_DOWN
                         "Enter" -> KeyEvent.KEYCODE_DPAD_CENTER
-                        "Escape" -> { optionsDialog?.takeIf { it.isShowing }?.dismiss() ?: finish(); continue }
+                        "Escape" -> { optionsDialog?.takeIf { it.isShowing }?.cancel() ?: finish(); continue }
                         else -> continue
                     }
                     dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))

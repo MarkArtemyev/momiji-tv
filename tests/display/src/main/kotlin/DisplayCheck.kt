@@ -123,6 +123,8 @@ fun main() {
     playbackChecks { name, action -> test(name, action) }
     movieChecks { name, action -> test(name, action) }
     cinemaChecks { name, action -> test(name, action) }
+    playerPreferenceChecks { name, action -> test(name, action) }
+    updateChecks { name, action -> test(name, action) }
     tabChecks { name, action -> test(name, action) }
     agentChecks { name, action -> test(name, action) }
     println("DISPLAY_PASSED=$passed")

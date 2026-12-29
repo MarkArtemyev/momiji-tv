@@ -40,7 +40,7 @@ class Store(context: Context) {
     fun resetSite() {
         val host = site ?: return
         val edit = prefs.edit()
-        for (name in listOf("desktop", "focus_mode", "lite_mode", "auto_movie")) edit.remove("site.$host.$name")
+        for (name in listOf("desktop", "focus_mode", "lite_mode", "auto_movie", "auto_next")) edit.remove("site.$host.$name")
         edit.apply()
     }
 
@@ -68,6 +68,10 @@ class Store(context: Context) {
     var autoMovie: Boolean
         get() = site != null && option("auto_movie")
         set(value) { if (site != null) setOption("auto_movie", value) }
+
+    var autoNext: Boolean
+        get() = site != null && option("auto_next")
+        set(value) { if (site != null) setOption("auto_next", value) }
 
     var effects: Boolean
         get() = prefs.getBoolean("effects", true)

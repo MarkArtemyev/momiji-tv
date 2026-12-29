@@ -11,11 +11,12 @@ android {
         applicationId = "app.momiji.home"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.5.0"
+        versionCode = 13
+        versionName = "0.6.0"
     }
     buildFeatures { buildConfig = true }
     sourceSets.getByName("main").java.srcDir("../../momiji-network-core/src/main/kotlin")
+    sourceSets.getByName("main").java.srcDir("../../momiji-updates/src/main/kotlin")
     buildTypes {
         release {
             isMinifyEnabled = true

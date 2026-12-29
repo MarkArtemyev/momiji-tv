@@ -1,6 +1,9 @@
 package app.momiji.tv
 
+import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
+import android.widget.Toast
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -18,13 +21,17 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.FutureTask
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 /** Optional LAN input, limited to the foreground Momiji activity. No Accessibility or ADB. */
 object RemoteControl {
     const val PORT = 8791
-    interface Target { fun remoteInput(events: JSONArray) }
+    interface Target {
+        fun remoteInput(events: JSONArray)
+        fun remoteStatus(): JSONObject = JSONObject().put("screen", "browser")
+    }
     data class Pairing(val urls: List<String>, val code: String)
     private val main = Handler(Looper.getMainLooper())
     private val random = SecureRandom()
@@ -39,6 +46,9 @@ object RemoteControl {
     private var pairedIp = ""
     private var lastInput = 0L
     private var lastDispatch = 0L
+    private var lastStatus = 0L
+    @Volatile private var generation = 0L
+    private var pairingDialog: AlertDialog? = null
     private var tries = 0
     private var triesAt = 0L
     private var allowedHosts = emptySet<String>()
@@ -48,14 +58,41 @@ object RemoteControl {
     fun attach(receiver: Target) { main.removeCallbacks(idleStop); target = receiver }
     fun detach(receiver: Target) {
         if (target === receiver) target = null
+        if (pairingDialog?.ownerActivity === receiver) pairingDialog?.dismiss()
         main.postDelayed(idleStop, 30_000)
+    }
+
+    /** Both TV activities share a single optional pairing. Merely opening the
+     *  dialog must not revoke a phone already controlling a playing film. */
+    fun showPairing(activity: Activity) {
+        if (activity.isFinishing || activity.isDestroyed || target !== activity) return
+        pairingDialog?.dismiss()
+        val connected = synchronized(lock) { token.isNotEmpty() && SystemClock.elapsedRealtime() - lastInput <= IDLE_MS }
+        val prompt = AlertDialog.Builder(activity).setTitle(R.string.remote_title)
+            .setPositiveButton(R.string.remote_ready, null)
+            .setNegativeButton(R.string.remote_stop) { _, _ -> stop() }
+        if (connected) {
+            prompt.setMessage(R.string.remote_paired_status)
+                .setNeutralButton(R.string.remote_new_code) { _, _ -> stop(); showPairing(activity) }
+        } else {
+            val pairing = try { start(activity.applicationContext) } catch (error: Exception) {
+                Toast.makeText(activity, error.message ?: activity.getString(R.string.remote_unavailable), Toast.LENGTH_LONG).show()
+                return
+            }
+            prompt.setMessage(activity.getString(R.string.remote_instructions, pairing.urls.joinToString("\n"), pairing.code))
+        }
+        val dialog = prompt.create()
+        dialog.setOwnerActivity(activity)
+        dialog.setOnDismissListener { if (pairingDialog === dialog) pairingDialog = null }
+        pairingDialog = dialog
+        dialog.show()
     }
 
     fun start(context: Context): Pairing = synchronized(lock) {
         val ips = NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
             .flatMap { it.inetAddresses.toList() }.filterIsInstance<Inet4Address>()
             .filter { it.isSiteLocalAddress }.mapNotNull { it.hostAddress }.distinct()
-        require(ips.isNotEmpty()) { "Подключи телевизор и ПК к одной сети Wi-Fi или Ethernet." }
+        require(ips.isNotEmpty()) { "Подключи телевизор и телефон или компьютер к одной локальной сети." }
         if (server == null) {
             val listener = ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(PORT), 8) }
             allowedHosts = (ips.map { "$it:$PORT" } + "127.0.0.1:$PORT" + "localhost:$PORT").toSet()
@@ -76,7 +113,7 @@ object RemoteControl {
         }
         code = (100_000 + random.nextInt(900_000)).toString()
         codeUntil = SystemClock.elapsedRealtime() + 5 * 60_000
-        token = ""; pairedIp = ""; tries = 0
+        token = ""; pairedIp = ""; tries = 0; generation++
         Pairing(ips.map { "http://$it:$PORT" }, code)
     }
 
@@ -86,7 +123,7 @@ object RemoteControl {
         clients.forEach { try { it.close() } catch (_: Exception) {} }
         clients.clear()
         pool?.shutdownNow(); pool = null
-        token = ""; code = ""; pairedIp = ""
+        token = ""; code = ""; pairedIp = ""; generation++
     }
 
     private fun handle(client: Socket) {
@@ -112,9 +149,10 @@ object RemoteControl {
                         when (path) {
                             "/pair" -> pair(socket, ip, data.optString("code"))
                             "/input" -> input(socket, ip, data)
+                            "/status" -> status(socket, ip, data.optString("token"))
                             "/disconnect" -> synchronized(lock) {
                                 if (ip == pairedIp && token.isNotEmpty() && equal(token, data.optString("token"))) {
-                                    token = ""; pairedIp = ""
+                                    token = ""; pairedIp = ""; generation++
                                     reply(socket, 204, "")
                                 } else reply(socket, 401, "Unauthorized")
                             }
@@ -137,22 +175,59 @@ object RemoteControl {
         }
         token = ByteArray(32).also(random::nextBytes).let { Base64.encodeToString(it, Base64.NO_WRAP or Base64.URL_SAFE or Base64.NO_PADDING) }
         pairedIp = ip; lastInput = now; code = ""
+        lastStatus = 0L; lastDispatch = 0L
+        val session = ++generation
+        main.post {
+            if (session == generation) {
+                val owner = pairingDialog?.ownerActivity
+                pairingDialog?.dismiss()
+                if (owner != null && target === owner) Toast.makeText(owner, R.string.remote_connected, Toast.LENGTH_SHORT).show()
+            }
+        }
         reply(socket, 200, JSONObject().put("token", token).toString(), "application/json")
+    }
+
+    private const val IDLE_MS = 30L * 60_000
+
+    private fun authorized(ip: String, supplied: String, now: Long) =
+        token.isNotEmpty() && ip == pairedIp && now - lastInput <= IDLE_MS && equal(token, supplied)
+
+    /** Polling is read-only. It cannot extend the 30-minute input lease. Never read
+     *  Media3 state on a worker thread or wait for the main thread under the LAN lock. */
+    private fun status(socket: Socket, ip: String, supplied: String) {
+        val receiver: Target
+        val session: Long
+        synchronized(lock) {
+            val now = SystemClock.elapsedRealtime()
+            if (!authorized(ip, supplied, now)) { reply(socket, 401, "Подключись заново"); return }
+            receiver = target ?: run { reply(socket, 409, "Открой Momiji на телевизоре"); return }
+            if (now - lastStatus < 250) { reply(socket, 429, "Too fast"); return }
+            lastStatus = now
+            session = generation
+        }
+        val read = FutureTask { if (target === receiver && session == generation) receiver.remoteStatus() else null }
+        main.post(read)
+        val value = try { read.get(1, TimeUnit.SECONDS) } catch (_: Exception) { read.cancel(false); null }
+        if (value == null || session != generation || target !== receiver) {
+            reply(socket, 409, "Открой Momiji на телевизоре")
+        } else reply(socket, 200, value.toString(), "application/json")
     }
 
     private fun input(socket: Socket, ip: String, data: JSONObject) {
         val receiver: Target
+        val session: Long
         val events = data.optJSONArray("events") ?: JSONArray()
         synchronized(lock) {
             val now = SystemClock.elapsedRealtime()
-            if (token.isEmpty() || ip != pairedIp || now - lastInput > 30 * 60_000 || !equal(token, data.optString("token"))) {
+            if (!authorized(ip, data.optString("token"), now)) {
                 reply(socket, 401, "Подключись заново"); return
             }
             receiver = target ?: run { reply(socket, 409, "Открой Momiji на телевизоре"); return }
-            if (events.length() > 20 || now - lastDispatch < 15) { reply(socket, 429, "Too fast"); return }
+            if (events.length() !in 1..20 || now - lastDispatch < 15) { reply(socket, 429, "Too fast"); return }
+            session = generation
             lastDispatch = now; lastInput = now
         }
-        main.post { if (target === receiver) receiver.remoteInput(events) }
+        main.post { if (target === receiver && session == generation) receiver.remoteInput(events) }
         reply(socket, 204, "")
     }
 

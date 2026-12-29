@@ -16,16 +16,29 @@ import app.momiji.home.data.HomeStore
 import java.security.MessageDigest
 
 /** History of actual native Momiji playback, separate from app launches and third-party feeds. */
-class WatchHistory(context: Context, name: String = "watch-history.db") : SQLiteOpenHelper(context.applicationContext, name, null, 1) {
+class WatchHistory(context: Context, name: String = "watch-history.db") : SQLiteOpenHelper(context.applicationContext, name, null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE progress (profile TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, page TEXT NOT NULL, position INTEGER NOT NULL, duration INTEGER NOT NULL, updated INTEGER NOT NULL, completed INTEGER NOT NULL, PRIMARY KEY(profile,id))")
         db.execSQL("CREATE INDEX recent_progress ON progress(profile,updated DESC)")
+        addCinema(db)
     }
-    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = Unit
+    private fun addCinema(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE progress ADD COLUMN meta TEXT")
+        db.execSQL("ALTER TABLE progress ADD COLUMN art BLOB")
+        db.execSQL("ALTER TABLE progress ADD COLUMN later INTEGER NOT NULL DEFAULT 0")
+    }
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
+        if (old < 2) addCinema(db)
+    }
+    fun poster(record: WatchRecord): ByteArray? = readableDatabase.rawQuery(
+        "SELECT art FROM progress WHERE profile=? AND id=? AND updated=?",
+        arrayOf(record.profileId, record.id, record.updated.toString())).use { c ->
+        if (c.moveToFirst() && !c.isNull(0)) c.getBlob(0) else null
+    }
     fun list(profileId: String, unfinishedOnly: Boolean = true, limit: Int = 12): List<WatchRecord> {
         val count = limit.coerceIn(1, MAX_RECORDS)
         val result = ArrayList<WatchRecord>(count)
-        readableDatabase.query("progress", COLUMNS, "profile=?" + if (unfinishedOnly) " AND completed=0" else "",
+        readableDatabase.query("progress", COLUMNS, "profile=?" + if (unfinishedOnly) " AND completed=0 AND later=0" else "",
             arrayOf(profileId), null, null, RECENT_FIRST, count.toString()).use { cursor ->
             while (cursor.moveToNext()) result.add(record(cursor))
         }
@@ -44,7 +57,7 @@ class WatchHistory(context: Context, name: String = "watch-history.db") : SQLite
 
     /** Toggle only the status of the exact row the viewer saw. The bookmark stays intact. */
     fun setCompleted(record: WatchRecord, completed: Boolean): Boolean {
-        if (completed == record.completed || (!completed && !record.canRestore)) return false
+        if (record.later || completed == record.completed || (!completed && !record.canRestore)) return false
         val db = writableDatabase
         db.beginTransaction()
         try {
@@ -59,25 +72,41 @@ class WatchHistory(context: Context, name: String = "watch-history.db") : SQLite
     }
 
     @Synchronized fun save(profileId: String, title: String, page: String, position: Long, duration: Long,
-        ended: Boolean = false, contentId: String = "", legacyUpdated: Long = 0) {
+        ended: Boolean = false, contentId: String = "", legacyUpdated: Long = 0, details: Bundle? = null, later: Boolean = false) {
         require(profileId.matches(Regex("[A-Za-z0-9_-]{1,64}")))
         require(validPage(page)) { "Неподдерживаемая страница" }
-        require(duration in 1..1_209_600_000L && position in 0..duration) { "Некорректный прогресс" }
+        require(if (later) position == 0L && duration == 0L else duration in 1..1_209_600_000L && position in 0..duration)
         // A short first play does not create a card. Rewinding an existing item to the
         // beginning must also remove its old position, otherwise the next open jumps back.
-        val id = key(page,contentId)
-        if (position < 10_000 && !ended) { forget(profileId,page,contentId,legacyUpdated); return }
-        val completed=ended || !resumable(position, duration)
+        val progressKey = key(page,contentId)
+        val id = if (later) "later-$progressKey" else progressKey
+        if (!later && position < 10_000 && !ended) { forget(profileId,page,contentId,legacyUpdated); return }
+        val completed=!later && (ended || !resumable(position, duration))
         val values=ContentValues().apply {
             put("profile",profileId); put("id",id); put("title",title.trim().filterNot(Char::isISOControl).take(200).ifBlank { Uri.parse(page).host ?: "Видео" })
             put("page",page); put("position",position); put("duration",duration); put("completed",if (completed) 1 else 0)
+            put("later", if (later) 1 else 0)
+            CinemaData.write(this, details)
         }
         val db=writableDatabase
         db.beginTransaction()
         try {
             values.put("updated", nextUpdate(db, profileId))
-            check(db.insertWithOnConflict("progress",null,values,SQLiteDatabase.CONFLICT_REPLACE) != -1L) { "Не удалось записать прогресс" }
-            if (contentId.isNotEmpty()) removeLegacy(db, profileId, page, legacyUpdated)
+            // Preserve previously stored metadata and artwork on subsequent position-only writes.
+            if (!later) {
+                val saved = arrayOf(profileId, "later-$progressKey", "later-" + key(page))
+                val where = "profile=? AND id IN (?,?) AND later=1"
+                db.query("progress", arrayOf("meta","art"), where, saved, null,null,"updated DESC","1").use { row ->
+                    if (row.moveToFirst()) {
+                        if (!values.containsKey("meta") && !row.isNull(0)) values.put("meta", row.getString(0))
+                        if (!values.containsKey("art") && !row.isNull(1)) values.put("art", row.getBlob(1))
+                    }
+                }
+                db.delete("progress", where, saved)
+            }
+            if (db.update("progress", values, "profile=? AND id=?", arrayOf(profileId,id)) == 0)
+                db.insertOrThrow("progress", null, values)
+            if (!later && contentId.isNotEmpty()) removeLegacy(db, profileId, page, legacyUpdated)
             db.execSQL("DELETE FROM progress WHERE rowid IN (SELECT rowid FROM progress WHERE profile=? " +
                 "ORDER BY $RECENT_FIRST LIMIT -1 OFFSET $MAX_RECORDS)", arrayOf(profileId))
             db.setTransactionSuccessful()
@@ -100,9 +129,11 @@ class WatchHistory(context: Context, name: String = "watch-history.db") : SQLite
     fun remove(profileId: String, id: String) { writableDatabase.delete("progress","profile=? AND id=?",arrayOf(profileId,id)) }
     fun clear(profileId: String) { writableDatabase.delete("progress","profile=?",arrayOf(profileId)) }
     private fun record(c: Cursor) = WatchRecord(c.getString(0), c.getString(1), c.getString(2), c.getString(3),
-        c.getLong(4), c.getLong(5), c.getLong(6), c.getInt(7) != 0)
+        c.getLong(4), c.getLong(5), c.getLong(6), c.getInt(7) != 0, CinemaData.read(c.getString(8)),
+        c.getInt(9) > 0, c.getInt(10) != 0)
     companion object {
-        private val COLUMNS = arrayOf("id", "profile", "title", "page", "position", "duration", "updated", "completed")
+        private val COLUMNS = arrayOf("id", "profile", "title", "page", "position", "duration", "updated", "completed",
+            "meta", "length(art)", "later")
         private const val CURRENT_ROW = "profile=? AND id=? AND updated=? AND completed=? AND position=? AND duration=? AND page=? AND title=?"
         private const val MAX_RECORDS = 200
         // Preserve the index order for legacy timestamp ties, both when listing and pruning.
@@ -148,6 +179,16 @@ class HomeHistoryProvider : ContentProvider() {
         val contentId=data.getString("contentId").orEmpty()
         val legacyUpdated=data.getLong("legacyUpdated",0)
         return when (method) {
+            "launch" -> Bundle().apply {
+                putBoolean("ok", store.activeProfile().id == profile &&
+                    CinemaLaunch.accept(data.getString("ticket"), profile, page, contentId))
+            }
+            "later" -> {
+                require(store.activeProfile().id == profile)
+                history.save(profile, data.getString("title").orEmpty(), page, 0, 0, contentId = contentId,
+                    details = data.getBundle("details"), later = true)
+                Bundle().apply { putBoolean("ok",true) }
+            }
             "lookup" -> Bundle().apply {
                 val exact=history.find(profile,page,contentId)
                 val legacy=if (contentId.isNotEmpty() && exact == null) history.find(profile,page) else null
@@ -158,7 +199,7 @@ class HomeHistoryProvider : ContentProvider() {
             }
             "progress" -> {
                 history.save(profile,data.getString("title").orEmpty(),page,data.getLong("position"),data.getLong("duration"),
-                    data.getBoolean("ended"),contentId,legacyUpdated)
+                    data.getBoolean("ended"),contentId,legacyUpdated,data.getBundle("details"))
                 if (store.profiles().none { it.id == profile }) { history.clear(profile); throw IllegalArgumentException("Профиль удалён") }
                 Bundle().apply { putBoolean("ok",true) }
             }

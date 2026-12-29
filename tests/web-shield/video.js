@@ -255,5 +255,50 @@ module.exports = async function videoChecks(browser, test) {
         assert.deepEqual(selected.hints, []);
     });
 
+    await scenario('movie_metadata_series_next_link_and_site_cover', async () => {
+        await page.evaluate(() => {
+            addPlayer();
+            const ld = document.createElement('script');
+            ld.type = 'application/ld+json';
+            ld.textContent = JSON.stringify({'@graph': [{'@type':'TVEpisode', name:'Снег', partOfSeries:{name:'Север'},
+                episodeNumber:3,partOfSeason:{seasonNumber:2},datePublished:'2024-04-12',genre:['Драма','Детектив'],
+                description:'Лёд на реке.'}]});
+            document.head.append(ld);
+            document.body.insertAdjacentHTML('beforeend', '<a href="/watch?episode=4&season=2">Следующая серия</a>');
+        });
+        const {cinema} = await state(true);
+        assert.equal(cinema.series, 'Север');
+        assert.equal(cinema.year, '2024');
+        assert.equal(cinema.season, 2);
+        assert.equal(cinema.episode, 3);
+        assert.equal(cinema.genre, 'Драма · Детектив');
+        assert.equal(cinema.next, 'https://film.test/watch?episode=4&season=2');
+        await page.evaluate(() => { document.querySelector('a').href = 'https://else.test/redirect'; });
+        assert.equal((await state(true)).cinema.next,'');
+    });
+
+    await scenario('review_and_trailer_do_not_trigger_movie_prompts', async () => {
+        await page.evaluate(() => addPlayer());
+        for (const title of ['Вечер — трейлер', 'Обзор фильма', 'Series | review', 'Teaser: North']) {
+            await page.evaluate(t => { document.title=t; }, title);
+            const report = await state();
+            assert.equal(report.primary.confident,false,title);
+            assert.equal(report.cinema.exclude,true);
+        }
+    });
+
+    await scenario('episode_change_replaces_metadata_and_does_not_reuse_poster', async () => {
+        await page.evaluate(() => { document.title = 'Лёд S02E07'; addPlayer(); });
+        const first = (await state(true)).cinema;
+        assert.equal(first.series,'Лёд');
+        assert.equal(first.episode,7);
+        await page.evaluate(() => { document.title='Горы 3 сезон 8 серия'; });
+        const next = (await state(true)).cinema;
+        assert.equal(next.series,'Горы');
+        assert.equal(next.season,3);
+        assert.equal(next.episode,8);
+        assert.equal(next.art,'');
+    });
+
     await context.close();
 };

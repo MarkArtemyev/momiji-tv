@@ -1,6 +1,8 @@
 import app.momiji.home.media.CinemaLibrary
 import app.momiji.home.media.CinemaLibrary.Section
 import app.momiji.home.media.WatchRecord
+import app.momiji.home.media.CinemaInfo
+import app.momiji.tv.CinemaRoute
 
 fun cinemaChecks(test: (String, () -> Unit) -> Unit) {
     val pageId = "1".repeat(64)
@@ -9,6 +11,42 @@ fun cinemaChecks(test: (String, () -> Unit) -> Unit) {
     val first = WatchRecord("$pageId:$one", "main", "Чёрный лёд", "https://WWW.Film.Example/privatepath?token=secret#chapter",
         position = 900_000, duration = 3_600_000, updated = 100, completed = false)
     val second = first.copy(id = "$pageId:$two", updated = 200, completed = true)
+
+    test("one_press_matches_exact_page_and_content") {
+        val route = CinemaRoute(first.page,one)
+        check(route.matches(first.page,one,"",0,0))
+        check(!route.matches(first.page,two,"",0,0))
+        check(!route.matches("https://other.example/",one,"",0,0))
+        check(!CinemaRoute(first.page,"").matches(first.page,one,"",0,0))
+    }
+    test("next_episode_requires_the_same_show_season_and_origin") {
+        val url = "https://www.film.example/watch/2"
+        val next = requireNotNull(CinemaRoute.next(first.page,url,"Север",1,1))
+        check(next.matches(url,two,"Север",1,2))
+        check(!next.matches(url,two,"Север",1,3))
+        check(!next.matches(url,two,"Север",2,2))
+        check(!next.matches(url,two,"Юг",1,2))
+        for (bad in listOf("https://www.film.example:444/watch","http://www.film.example/2",
+                "https://other.example/watch","javascript:void(0)",first.page,"https://user@www.film.example/2"))
+            check(CinemaRoute.next(first.page,bad,"Север",1,1) == null)
+    }
+    test("later_is_a_bookmark_without_fabricated_progress") {
+        val bookmark = first.copy(id = "later-$pageId", position = 0, duration = 0, later = true)
+        val library = CinemaLibrary("main",listOf(bookmark,first,second))
+        check(library.find(Section.LATER).single().record == bookmark)
+        check(library.find(Section.CONTINUE).single().record == first)
+        check(library.find(Section.WATCHED).single().record == second)
+        check(library.later.first().progress == 0f && library.later.first().subtitle == "Смотреть позже")
+    }
+    test("episode_groups_are_ordered_but_keep_unrelated_sites_apart") {
+        val a = first.copy(info = CinemaInfo("Север",2,8,"2025","Приключения"))
+        val b = second.copy(info = CinemaInfo("Север",1,3))
+        val c = a.copy(id="c",page="https://else.example/a")
+        val library = CinemaLibrary("main",listOf(a,b,c))
+        check(library.shows.map { it.size } == listOf(2,1))
+        check(library.shows.first().map { it.record } == listOf(b,a))
+        check(library.find(query = "север 2025 film.example").single().title.contains("Серия 8"))
+    }
 
     test("cinema_filters_profiles_and_invalid_durations_before_deduplication") {
         val other = first.copy(profileId = "other", title = "Другой фильм", completed = true)

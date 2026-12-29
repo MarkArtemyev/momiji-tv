@@ -46,6 +46,19 @@ class BrowserProfileReader(context: Context) {
     }
 
     fun cancel() { version++; main.removeCallbacksAndMessages(null) }
+    fun cinema(method: String, scope: String?, data: android.os.Bundle, complete: (Boolean) -> Unit) {
+        if (scope == null || !scope.startsWith("home.")) { complete(false); return }
+        val ticket = version
+        worker.execute {
+            val ok = runCatching {
+                if (scope != lookup()) return@runCatching false
+                data.putString("profile",scope.removePrefix("home."))
+                app.contentResolver.call(Uri.parse("content://app.momiji.home.history"), method, null, data)
+                    ?.getBoolean("ok") == true
+            }.getOrDefault(false)
+            main.post { if (ticket == version) complete(ok) }
+        }
+    }
     fun close() { cancel(); worker.shutdownNow() }
 }
 

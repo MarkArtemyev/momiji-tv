@@ -30,7 +30,8 @@ class ArtworkLoader(context: Context) {
     private val context = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val lock = Any()
-    private val cache = object : LruCache<String, Bitmap>(20 * 1024 * 1024) {
+    private val lowRam = context.getSystemService(android.app.ActivityManager::class.java).isLowRamDevice
+    private val cache = object : LruCache<String, Bitmap>((if (lowRam) 8 else 20) * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
     private class CloseHandle(private val action: () -> Unit) {
@@ -54,6 +55,16 @@ class ArtworkLoader(context: Context) {
 
     fun loadApp(app: AppEntry, callback: (Bitmap?) -> Unit) {
         loadApp(app,true,callback)
+    }
+    fun poster(key: String, bytes: () -> ByteArray?, callback: (Bitmap?) -> Unit) {
+        request("cinema:$key", { work ->
+            val data = bytes() ?: return@request null
+            checkCurrent(work)
+            BitmapFactory.decodeByteArray(data, 0, data.size, BitmapFactory.Options().apply {
+                inSampleSize = if (lowRam) 2 else 1
+                inPreferredConfig = if (lowRam) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
+            })
+        }, callback)
     }
     fun loadApp(app: AppEntry,showLabel: Boolean,callback: (Bitmap?)->Unit) {
         request("app:${app.key}:$showLabel", { appArtwork(it,app,showLabel) },callback)

@@ -1,16 +1,117 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Momiji · пульт с ПК</title><link rel="stylesheet" href="/style.css"></head>
-<body><main>
-<header><div class="mark">も</div><div><p class="eyebrow">MOMIJI / CONNECT</p><h1>Большой экран.<br>Твоё управление.</h1></div><span id="status">Не подключён</span></header>
-<section id="pairing"><p>Открой «Пульт с ПК» на телевизоре и введи код с экрана. ПК и телевизор должны быть в одной сети.</p>
-<form id="pair"><label for="code">Код на телевизоре</label><div class="pair-row"><input id="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" placeholder="000000" required><button>Подключиться</button></div></form><p id="error" role="alert"></p></section>
-<section id="controls" hidden>
-<nav><button data-command="back">← Назад</button><button data-command="home">⌂ Главная</button><button data-command="menu">Адрес и меню</button><button data-command="play_pause">▶ / Ⅱ</button><button data-command="seek_back">−10 с</button><button data-command="seek_forward">+10 с</button></nav>
-<div id="pad" tabindex="0" role="application" aria-label="Мышь и клавиатура телевизора">
-<div class="crosshair">＋</div><p>Мышь — курсор на ТВ<br><span>Колесо — прокрутка · правый клик — меню</span></p><small>Нажми здесь для ввода с клавиатуры</small></div>
-<form id="text-form"><label for="text">Текст или ссылка</label><div class="text-row"><textarea id="text" rows="2" placeholder="Пиши здесь — кириллица и вставка тоже работают"></textarea><button id="send-text">Ввести</button><button id="open-url" type="button">Открыть / найти</button></div></form>
-<p class="hint">Чтобы ввести текст в сайт, сначала выбери поле на телевизоре. «Открыть / найти» сразу откроет ссылку или выполнит поиск.</p>
-<button id="disconnect" class="quiet">Отключить этот пульт</button>
-</section><footer>Локальное соединение · без USB · без установки на ПК</footer>
-</main><script src="/app.js"></script></body></html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#071327">
+  <title>Momiji · Пульт</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <header>
+    <svg class="maple" viewBox="0 0 100 100" aria-hidden="true">
+      <path fill="currentColor" d="M50 5 58 25 70 18 67 38 88 30 80 48 95 52 76 63 80 75 60 70 55 88 52 88 52 97 48 97 48 88 45 88 40 70 20 75 24 63 5 52 20 48 12 30 33 38 30 18 42 25Z"/>
+      <path fill="none" stroke="#ffd6a2" stroke-width="3" stroke-linecap="round" d="M50 88 50 28 M50 62 74 44 M50 62 26 44 M50 76 72 68 M50 76 28 68"/>
+    </svg>
+    <h1>Momiji <span>Пульт</span></h1>
+    <span id="status" role="status">Не подключён</span>
+  </header>
+  <section id="pairing" class="panel">
+    <svg class="scene" viewBox="0 0 520 132" aria-hidden="true" preserveAspectRatio="xMidYMid slice">
+      <circle cx="371" cy="57" r="51" fill="#ffdcbc" opacity=".055"/>
+      <circle cx="371" cy="57" r="33" fill="#ffe6bd"/>
+      <path fill="#486888" d="M0 87 41 63 77 73 154 24 238 84 278 53 302 67 331 52 372 83 439 32 520 75V132H0Z"/>
+      <path fill="#afc9dd" d="m99 59 55-35 56 40-41-15-9 8-12-14-19 13-7-5zM387 72l52-40 48 26-38-9-8 5-7-6z"/>
+      <path fill="#233e5c" d="M0 58 73 95 128 66 254 104 313 69 373 89 453 59 520 78V132H0Z"/>
+      <path fill="#112640" d="m0 80 72 20 40-9 108 28 89-9 64-11 102-22 45 6v49H0Z"/>
+      <path fill="#112640" d="m67 103 13-13 8 6 12-11 14 13v8zm305 6 12-14 11 5 13-13 17 13v5z"/>
+      <path stroke="#ffb171" stroke-width="4" stroke-dasharray="4 6 3 14 4 7" d="M73 100h39m261 3 68-13"/>
+      <path fill="#f2fcff" d="M70 22h3v3h-3zm139 13h2v2h-2zm81-17h3v3h-3zm149-1h2v2h-2zM25 49h2v2h-2zm219 5h3v3h-3z"/>
+    </svg>
+    <form id="pair">
+      <h2>Подключиться к ТВ</h2>
+      <p>В меню Momiji на телевизоре открой «Пульт с телефона и ПК». Оба устройства должны быть в одной сети.</p>
+      <label for="code">Код с экрана телевизора</label>
+      <input id="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" placeholder="000000" required>
+      <button class="accent">Подключиться</button>
+      <p id="error" role="alert"></p>
+      <small>Код действует 5 минут. Выбирай доверенную сеть, соединение по HTTP не шифруется.</small>
+    </form>
+  </section>
+  <section id="controls" hidden>
+    <nav aria-label="Управление">
+      <button data-command="back">← Назад</button>
+      <button data-command="home" id="home">Главная</button>
+      <button data-command="menu" id="menu">Меню</button>
+    </nav>
+    <div class="columns">
+      <div class="panel transport">
+        <div id="progress" hidden>
+          <div class="time"><span id="elapsed">0:00</span><span id="duration">0:00</span></div>
+          <input id="timeline" type="range" min="0" max="1000" value="0" step="1" aria-label="Позиция воспроизведения">
+        </div>
+        <div class="playback">
+          <button data-command="seek_back" aria-label="Назад на 10 секунд">−10 с</button>
+          <button data-command="play_pause" id="play" class="accent" aria-label="Воспроизведение или пауза">▶ / Ⅱ</button>
+          <button data-command="seek_forward" aria-label="Вперёд на 10 секунд">+10 с</button>
+        </div>
+        <div id="episode" hidden>
+          <button data-command="stay">Остаться</button>
+          <button data-command="next" class="accent">Следующая серия</button>
+        </div>
+        <div id="tracks" hidden>
+          <button data-command="quality">Качество</button>
+          <button data-command="audio">Звук</button>
+          <button data-command="subtitles">Субтитры</button>
+          <button data-command="speed">Скорость</button>
+        </div>
+        <div class="switch" aria-label="Режим пульта">
+          <button data-mode="keys" aria-pressed="true">Кнопки</button>
+          <button data-mode="pointer" aria-pressed="false">Тачпад</button>
+          <button data-mode="search" aria-pressed="false">Поиск</button>
+        </div>
+        <div class="dpad" role="group" aria-label="Навигация">
+          <button data-key="ArrowUp" aria-label="Вверх"></button>
+          <button data-key="ArrowLeft" aria-label="Влево"></button>
+          <button data-key="Enter">OK</button>
+          <button data-key="ArrowRight" aria-label="Вправо"></button>
+          <button data-key="ArrowDown" aria-label="Вниз"></button>
+        </div>
+      </div>
+      <div class="panel tools">
+        <div id="pointer">
+          <div id="pad" tabindex="0" role="application" aria-label="Курсор и клавиатура телевизора">
+            <svg aria-hidden="true" width="42" height="42" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6">
+              <path d="M6 4 26 17 17 18 12 26Z" stroke-linejoin="round"/>
+            </svg>
+            <span class="desk">Двигай мышь по этой области</span>
+            <small class="desk">Колесо прокручивает страницу, правая кнопка открывает меню. Нажми здесь для ввода с клавиатуры.</small>
+            <span class="phone">Веди пальцем по экрану</span>
+            <small class="phone">Касание выбирает точку на ТВ</small>
+          </div>
+          <div class="scroll">
+            <button data-scroll="-3">↑ Прокрутить</button>
+            <button data-scroll="3">↓ Прокрутить</button>
+          </div>
+        </div>
+        <form id="text-form">
+          <label for="text">Текст, запрос или ссылка</label>
+          <textarea id="text" rows="2" maxlength="4096" placeholder="Что посмотреть?" enterkeyhint="done" autocomplete="off"></textarea>
+          <div class="text-actions">
+            <button id="voice" type="button" hidden>Диктовать</button>
+            <button id="send-text">Ввести</button>
+            <button id="open-url" class="accent" type="button">Открыть / найти</button>
+          </div>
+          <small id="speech-note" role="status">Для диктовки используй микрофон клавиатуры телефона.</small>
+          <small>«Ввести» отправит текст в выбранное поле на ТВ. «Открыть / найти» откроет сайт или запустит поиск.</small>
+        </form>
+        <p id="player-tip" hidden>Качество и дорожки выбираются на телевизоре. Перемещайся стрелками и подтверди кнопкой OK.</p>
+      </div>
+    </div>
+    <button id="disconnect">Отключить пульт</button>
+  </section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

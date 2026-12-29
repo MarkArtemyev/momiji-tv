@@ -67,7 +67,7 @@
     <string name="player_error">Поток может требовать авторизацию, защиту DRM или поддержку со стороны сайта. Продолжи просмотр в веб-плеере.</string>
     <string name="player_retry">Повторить</string>
     <string name="player_return">Вернуться к сайту</string>
-    <string name="remote_title">Пульт с ПК</string>
+    <string name="remote_title">Пульт с телефона и ПК</string>
     <string name="remote_pair">1. Подключи ПК к той же локальной сети.\n2. Открой в браузере ПК:\n%1$s\n\n3. Введи код: %2$s\n\nКод действует 5 минут. Пульт управляет только Momiji и отключается через 30 секунд после выхода из приложения.</string>
     <string name="remote_ready">Готово</string>
     <string name="remote_stop">Отключить пульт</string>
