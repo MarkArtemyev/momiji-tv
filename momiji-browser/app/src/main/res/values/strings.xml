@@ -71,8 +71,6 @@
     <string name="agent_subtitle">Управляй телевизором голосом. Для сложных команд можно подключить Gemini.</string>
     <string name="agent_service_on">✓ Служба включена</string>
     <string name="agent_service_off">✗ Служба выключена: нажми «Включить службу», найди Momiji · пульт ИИ и включи</string>
-    <string name="agent_key_set">✓ Ключ Gemini задан</string>
-    <string name="agent_key_missing">✗ Добавь ключ в настройках Gemini</string>
     <string name="agent_button_set">✓ Кнопка вызова: %1$s</string>
     <string name="agent_button_missing">✗ Кнопка вызова не выбрана</string>
     <string name="agent_button_learning">● Нажми на пульте кнопку, которой будешь звать помощника</string>

@@ -12,6 +12,19 @@ object PlaybackHandoff {
         return positionMs.takeIf { it < nativeDurationMs }
     }
 
+    /** A signed URL can rotate while the stream picker is open. Prefer the exact URL,
+     *  then its stable identity. A different active video is never a usable fallback. */
+    fun <T : Any> point(stream: String, active: T?, positions: List<T>, source: (T) -> String): T? {
+        val candidates = listOfNotNull(active) + positions
+        candidates.firstOrNull { source(it) == stream }?.let { return it }
+        val selected = PlaybackIdentity.id(stream)
+        candidates.firstOrNull {
+            val url = source(it)
+            url.isNotBlank() && PlaybackIdentity.id(url) == selected
+        }?.let { return it }
+        return active?.takeIf { source(it).isBlank() && positions.isEmpty() }
+    }
+
     /** A loaded video commonly reports 0 or a few seconds while the viewer opens the menu.
      *  A matching, advancing web player may move us forward. Rewinding is explicit in the player. */
     fun start(savedMs: Long, nativeDurationMs: Long, fromHome: Boolean, stream: String,

@@ -4,7 +4,7 @@
   const selector = 'a[href],button,input:not([type="hidden"]),textarea,select,[role="button"],[role="link"],[tabindex="0"],video,iframe';
   const id = Math.random().toString(36).slice(2);
   let enabled = false, pointerMode = false, selected = null, candidates = [], dirty = true, scanned = 0, lastMove = 0;
-  let geometry = [], geometryAt = 0, geometryRow = null, layoutDirty = true;
+  let geometry = [], geometryAt = 0, geometryRow = null, layoutDirty = true, toolbarSelection = null;
   let mediaNodes = [], frameNodes = [], mediaDirty = true, mediaState = null, mediaAt = 0;
   const frames = new Map();
   const editable = e => e && (e.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName));
@@ -211,7 +211,16 @@
   }
   function configure(config) {
     enabled = !!config.focus;
+    if (config.toolbar && enabled && selected) toolbarSelection = selected;
     if (typeof config.pointer === 'boolean') setPointer(config.pointer);
+    if (!config.toolbar && toolbarSelection) {
+      const previous = toolbarSelection;
+      toolbarSelection = null;
+      if (enabled && !pointerMode && previous.isConnected && previous === document.activeElement && visible(previous)) {
+        selected = previous;
+        previous.setAttribute('data-momiji-focus', '');
+      }
+    }
     if (!enabled && selected) { selected.removeAttribute('data-momiji-focus'); selected = null; }
     broadcast({ type: 'config', config });
   }
@@ -285,7 +294,9 @@
   const invalidateLayout = () => { layoutDirty = true; mediaState = null; };
   addEventListener('scroll', invalidateLayout, { capture: true, passive: true });
   addEventListener('resize', invalidateLayout, { passive: true });
-  addEventListener('pointermove', () => setPointer(true), { passive: true });
+  addEventListener('pointermove', e => {
+    if (e.pointerType !== 'mouse' || e.movementX || e.movementY) setPointer(true);
+  }, { passive: true });
   addEventListener('pointerdown', () => setPointer(true), { passive: true });
   for (const event of ['play', 'pause', 'ended', 'loadedmetadata', 'loadeddata', 'emptied']) {
     addEventListener(event, () => { mediaState = null; }, true);

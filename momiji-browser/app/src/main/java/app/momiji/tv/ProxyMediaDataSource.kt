@@ -80,7 +80,10 @@ class ProxyMediaDataSource(
                         started = true
                         return 0L
                     }
-                    if(code !in 200..299) throw IOException("HTTP $code")
+                    // Preserve Media3's typed status for the player's recovery actions. Do not
+                    // retain the site's error page or its response cookies in an exception.
+                    if(code !in 200..299) throw HttpDataSource.InvalidResponseCodeException(
+                        code, null, null, emptyMap(), dataSpec, ByteArray(0))
                     if(code==206) {
                         val start=Regex("bytes (\\d+)-\\d+/.*").matchEntire(conn.getHeaderField("Content-Range").orEmpty())?.groupValues?.get(1)?.toLongOrNull()
                         if(start!=dataSpec.position) throw IOException("Incorrect Content-Range")

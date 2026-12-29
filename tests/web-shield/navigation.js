@@ -177,6 +177,23 @@ async function checkCarousel(page, width, rowWidth) {
       assert.equal(position.id, 'card' + i, 'D-pad stalled in ' + rowWidth + 'px carousel / ' + width + 'px viewport');
       assert.ok(position.left >= 0 && position.right <= rowWidth, 'The focused card must be visible inside the carousel');
       assert.equal(position.pageScroll, 0);
+      if (i === 6 && direction === 1) {
+        // Long OK opens a native toolbar. On return the item must still own OK,
+        // without clicking on keydown or scrolling the row back to its beginning.
+        await page.evaluate(() => {
+          const card = document.activeElement;
+          card.dataset.clicks = '0';
+          card.onclick = () => card.dataset.clicks = String(Number(card.dataset.clicks) + 1);
+          window.__momijiPage.configure({ focus: true, pointer: true, toolbar: true });
+        });
+        assert.equal(await page.locator('[data-momiji-focus]').count(), 0);
+        await page.evaluate(() => window.__momijiPage.configure({ focus: true, pointer: false }));
+        assert.equal(await page.locator('#card6:focus[data-momiji-focus]').count(), 1, 'Toolbar lost the selected card');
+        await page.keyboard.down('Enter');
+        assert.equal(await page.locator('#card6').getAttribute('data-clicks'), '0');
+        await page.keyboard.up('Enter');
+        assert.equal(await page.locator('#card6').getAttribute('data-clicks'), '1');
+      }
     }
   }
 }

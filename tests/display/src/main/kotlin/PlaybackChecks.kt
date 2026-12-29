@@ -116,6 +116,15 @@ fun playbackChecks(test: (String, () -> Unit) -> Unit) {
         check(start(ep1, 2) == 300_000L && start(refreshed, 2) == 300_000L)
         check(start(ep1, 1, 1_806_000) == 0L)
     }
+    test("stream_picker_keeps_the_selected_episode_when_signatures_rotate_or_the_page_changes") {
+        fun point(active: String?, vararg positions: String) =
+            PlaybackHandoff.point(ep1, active, positions.toList()) { it }
+        check(point(ep2, refreshed) == refreshed)
+        check(point(refreshed, ep1) == ep1)
+        check(point(ep2, ep2) == null && point(ep2) == null)
+        check(point("", ep2) == null && point("") == "")
+        check(point(null, ep1, ep2) == ep1)
+    }
     test("standalone_progress_survives_signature_changes_and_old_scope_migration") {
         val policy = PlaybackScopePolicy
         fun restore(saved: Snapshot, source: String) =

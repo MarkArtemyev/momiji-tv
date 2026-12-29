@@ -1,5 +1,6 @@
 <resources>
     <string name="playback_resume">Продолжаем с %1$s</string>
+    <string name="playback_changed">На странице уже другое видео. Открыть найденный поток?</string>
     <string name="playback_reload">Обновить страницу</string>
     <string name="playback_expired">Сайт не дал доступ к видео. Возможно, срок действия ссылки истёк. Обновите страницу, войдите в аккаунт, если потребуется, и снова откройте видео.</string>
     <string name="playback_network">Нет связи с видеосервером. Проверьте подключение к сети и повторите попытку.</string>

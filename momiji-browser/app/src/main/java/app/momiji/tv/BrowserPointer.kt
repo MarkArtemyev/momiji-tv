@@ -22,7 +22,6 @@ class BrowserPointer(
     private var lastFrameAt = 0L
     private val held = BooleanArray(4)
     private val heldSince = LongArray(4)
-    private val lastArrow = LongArray(4)
     private var ticking = false
     private var topPushSince = 0L
     private val vFactor by lazy { ViewConfiguration.get(web.context).scaledVerticalScrollFactor }
@@ -59,21 +58,18 @@ class BrowserPointer(
         val now = SystemClock.uptimeMillis()
         if (e.action == KeyEvent.ACTION_DOWN) {
             if (!held[i]) {
-                if (now - lastArrow[i] > REPRESS) {
-                    heldSince[i] = now
-                    nudge(i)
-                }
+                heldSince[i] = now
+                if (e.repeatCount == 0) nudge(i)
                 held[i] = true
                 if (!ticking) {
                     ticking = true
                     cursor.postOnAnimation(ticker)
                 }
             }
-            lastArrow[i] = now
             cursor.show()
         } else if (e.action == KeyEvent.ACTION_UP) {
             held[i] = false
-            lastArrow[i] = now
+            if (i == UP) topPushSince = 0L
             cursor.scheduleHide()
         }
         return true
@@ -200,7 +196,6 @@ class BrowserPointer(
         const val RIGHT = 2
         const val DOWN = 3
         const val HOLD_DELAY = 200L
-        const val REPRESS = 150L
         const val BASE_SPEED = 3f
         const val ACCEL = 0.012f
         const val MAX_SPEED = 15f

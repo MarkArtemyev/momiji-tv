@@ -83,6 +83,8 @@ class MainActivity : Activity(), RemoteControl.Target {
     private var firstStart = true
     private var savedBrowser: Bundle? = null
     private var requested: Intent? = null
+    private var refreshFromPlayer = false
+    private var voiceResult: String? = null
     private var restoredTab: BrowserPage? = null
     private var clearBackStack = false
     private var readyForInput = false
@@ -218,6 +220,7 @@ class MainActivity : Activity(), RemoteControl.Target {
             session = BrowserSession(this, scope)
             if (changed) {
                 playback.clear()
+                address.text.clear()
                 if (toolbarOpen) hideToolbar()
                 exitFullscreen()
                 web.stopLoading()
@@ -230,6 +233,14 @@ class MainActivity : Activity(), RemoteControl.Target {
         readyForInput = true
         val saved = savedBrowser?.takeIf { scope != null && it.getString("scope") == scope && session?.remember == true }
         savedBrowser = null
+        // Activity results arrive before onResume. A different viewer may now own Home.
+        if (!changed && previous != null && requested == null) {
+            requested = if (refreshFromPlayer) playback.refreshRequest() else voiceResult?.let {
+                Intent(Intent.ACTION_VIEW, Uri.parse(resolve(it)))
+            }
+        }
+        refreshFromPlayer = false
+        voiceResult = null
         val external = openRequestedPage()
         if (firstStart && !external) {
             saved?.getString("url")?.let { applySite(it) }
@@ -381,12 +392,12 @@ class MainActivity : Activity(), RemoteControl.Target {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == BrowserPlayback.REQUEST && resultCode == RESULT_FIRST_USER) {
-            if (webAlive) playback.refreshPage()?.let { requested = Intent(Intent.ACTION_VIEW, Uri.parse(it)) }
+            refreshFromPlayer = webAlive
             return
         }
         if (requestCode != REQ_VOICE || resultCode != RESULT_OK) return
         val text = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return
-        go(text)
+        voiceResult = text
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -757,7 +768,7 @@ class MainActivity : Activity(), RemoteControl.Target {
         resetHeld()
         // The native toolbar owns keyboard selection until it closes.
         if (webAlive) web.evaluateJavascript(
-            "window.__momijiPage&&window.__momijiPage.configure({focus:${store.focusMode},pointer:true});" +
+            "window.__momijiPage&&window.__momijiPage.configure({focus:${store.focusMode},pointer:true,toolbar:true});" +
                 "window.momiji&&window.momiji.setInputMode('pointer')", null)
         refreshChips()
         val url = web.url
@@ -961,6 +972,8 @@ class MainActivity : Activity(), RemoteControl.Target {
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val code = e.keyCode
+        // Focus loss can drop the key-up after a long press. Never swallow a new press.
+        if (okLong && isOk(code) && e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) okLong = false
         if (!readyForInput && code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN &&
             code != KeyEvent.KEYCODE_VOLUME_MUTE) return true
         val up = e.action == KeyEvent.ACTION_UP

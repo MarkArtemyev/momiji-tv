@@ -3,6 +3,7 @@ package app.momiji.tv
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.net.Uri
 import android.webkit.WebView
 import org.json.JSONObject
 
@@ -13,8 +14,11 @@ class BrowserPlayback(private val activity: Activity, private val web: WebView) 
     private var content: String? = null
     private var pendingHint = false
     private var playingPage: String? = null
+    private var playingContent: String? = null
 
     fun external(intent: Intent, page: String) {
+        playingPage = null
+        playingContent = null
         continuePage = page.takeIf { intent.getBooleanExtra("momiji_continue", false) }
         content = intent.getStringExtra("momiji_content")?.takeIf { it.matches(Regex("[a-f0-9]{64}")) }
         pendingHint = continuePage != null
@@ -26,6 +30,7 @@ class BrowserPlayback(private val activity: Activity, private val web: WebView) 
         content = null
         pendingHint = false
         playingPage = null
+        playingContent = null
     }
 
     fun dismiss() { dialog?.dismiss(); dialog = null }
@@ -36,7 +41,16 @@ class BrowserPlayback(private val activity: Activity, private val web: WebView) 
         return true
     }
 
-    fun refreshPage(): String? = playingPage?.takeIf { it == web.url }
+    /** Called after MainActivity has checked the active profile. Reload the source page,
+     *  not the expired link, and keep the same episode selected across signature changes. */
+    fun refreshRequest(): Intent? {
+        val page = playingPage?.takeIf { it == web.url } ?: return null
+        val id = playingContent ?: return null
+        playingPage = null
+        playingContent = null
+        return Intent(Intent.ACTION_VIEW, Uri.parse(page))
+            .putExtra("momiji_continue", true).putExtra("momiji_content", id)
+    }
 
     @Suppress("DEPRECATION")
     fun choose(streams: List<MediaCatalog.Stream>, title: String, valid: () -> Boolean, beforePlay: () -> Unit) {
@@ -45,19 +59,25 @@ class BrowserPlayback(private val activity: Activity, private val web: WebView) 
         val wanted = content.takeIf { fromHome }
         val ordered = if (wanted == null) streams else streams.sortedByDescending { it.contentId == wanted }
         val missing = wanted != null && ordered.none { it.contentId == wanted }
-        fun play(stream: MediaCatalog.Stream) {
+        fun play(stream: MediaCatalog.Stream, selected: Boolean) {
             if (!valid() || page != web.url) return
             val script = "window.__momijiPage ? window.__momijiPage.state(true) : null"
             web.evaluateJavascript(script) { raw ->
                 if (!valid() || page != web.url) return@evaluateJavascript
                 val report = runCatching { JSONObject(raw) }.getOrNull()
-                val positions = report?.optJSONArray("positions")
+                val rows = report?.optJSONArray("positions")
                 val active = report?.optJSONObject("playback")
-                val point = active?.takeIf { it.optString("source") == stream.url }
-                    ?: (0 until minOf(positions?.length() ?: 0, 12)).firstNotNullOfOrNull { index ->
-                        positions?.optJSONObject(index)?.takeIf { it.optString("source") == stream.url }
-                    }
-                    ?: active?.takeIf { !it.optString("source").isNullOrEmpty() || positions?.length() == 0 }
+                val positions = (0 until minOf(rows?.length() ?: 0, 12)).mapNotNull { rows?.optJSONObject(it) }
+                val point = PlaybackHandoff.point(stream.url, active, positions) { it.optString("source") }
+                if (!selected && point == null && !active?.optString("source").isNullOrBlank()) {
+                    // The site replaced its video without a navigation. Never auto-start
+                    // the only cached stream when the current video points elsewhere.
+                    dialog = AlertDialog.Builder(activity).setTitle(R.string.playback_changed)
+                        .setMessage(stream.label)
+                        .setPositiveButton(R.string.native_player) { _, _ -> play(stream, true) }
+                        .setNegativeButton(android.R.string.cancel, null).show()
+                    return@evaluateJavascript
+                }
                 val target = Intent(activity, PlayerActivity::class.java)
                     .putExtra("url", stream.url).putExtra("referer", stream.referer ?: page)
                     .putExtra("page", page).putExtra("title", title)
@@ -69,17 +89,18 @@ class BrowserPlayback(private val activity: Activity, private val web: WebView) 
                     .putExtra("ua", web.settings.userAgentString)
                 beforePlay()
                 playingPage = page
+                playingContent = stream.contentId
                 continuePage = null
                 activity.startActivityForResult(target, REQUEST)
             }
         }
-        if (ordered.size == 1 && !missing) return play(ordered.first())
+        if (ordered.size == 1 && !missing) return play(ordered.first(), selected = wanted != null)
         val labels = ordered.map {
             if (wanted != null && it.contentId == wanted) "Продолжить · " + it.label else it.label
         }
         dialog = AlertDialog.Builder(activity)
             .setTitle(if (missing) R.string.other_stream else R.string.choose_stream)
-            .setItems(labels.toTypedArray()) { _, which -> play(ordered[which]) }
+            .setItems(labels.toTypedArray()) { _, which -> play(ordered[which], true) }
             .setNegativeButton(android.R.string.cancel, null).show()
     }
 

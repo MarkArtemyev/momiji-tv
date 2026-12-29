@@ -375,13 +375,15 @@ class PlayerActivity : Activity(), RemoteControl.Target {
     private fun showPlayerError(error: PlaybackException) {
         if (!foreground || isFinishing || errorShown) return
         errorShown = true
-        val status = generateSequence<Throwable>(error) { it.cause }.take(8)
-            .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
+        val causes = generateSequence<Throwable>(error) { it.cause }.take(8).toList()
+        val status = causes.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
         val message = when {
             status in setOf(401, 403, 404, 410) -> R.string.playback_expired
             status != null && status >= 500 -> R.string.playback_server
             error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
-                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> R.string.playback_network
+            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                causes.any { it is java.net.UnknownHostException || it is java.net.SocketTimeoutException ||
+                    it is java.net.ConnectException || it is java.net.NoRouteToHostException } -> R.string.playback_network
             error.errorCode in PlaybackException.ERROR_CODE_DRM_UNSPECIFIED..PlaybackException.ERROR_CODE_DRM_LICENSE_EXPIRED ->
                 R.string.playback_drm
             error.errorCode in PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ||

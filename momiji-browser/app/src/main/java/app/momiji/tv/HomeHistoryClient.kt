@@ -38,6 +38,8 @@ class HomeHistoryClient(context: Context) {
             val result=runCatching {
                 try { app.packageManager.getApplicationInfo(HOME_PACKAGE,0) }
                 catch (_: PackageManager.NameNotFoundException) { return@runCatching Resolution(PlaybackScopePolicy.HomeState.ABSENT) }
+                if (app.packageManager.checkSignatures(app.packageName, HOME_PACKAGE) != PackageManager.SIGNATURE_MATCH)
+                    return@runCatching Resolution(PlaybackScopePolicy.HomeState.UNAVAILABLE)
                 if (capturedProfile == null && !captureActive) return@runCatching Resolution(PlaybackScopePolicy.HomeState.AVAILABLE)
                 val uri=page?.let(Uri::parse) ?: return@runCatching Resolution(PlaybackScopePolicy.HomeState.UNAVAILABLE)
                 if (uri.scheme !in setOf("http","https") || uri.host.isNullOrBlank() || uri.userInfo != null ||
