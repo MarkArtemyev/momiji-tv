@@ -53,10 +53,30 @@ def capture_tv_screens(adb):
         diagnose(package)
         raise RuntimeError(f"{package} did not gain focus on the TV display.")
 
+    def wait_for_browser():
+        deadline = monotonic() + 40
+        while monotonic() < deadline:
+            try:
+                # A cold-start retry (or process restart) gets a new PID. Ignore older launches.
+                pid = adb("shell", "pidof", "-s", BROWSER)
+            except subprocess.CalledProcessError:
+                pid = ""
+            if pid.isdigit():
+                log = adb("logcat", "-d", "-b", "main", f"--pid={pid}", "-v", "raw", "-s", "MomijiStart:D")
+                if any(line.startswith("Home ready") for line in log.splitlines()):
+                    print(f"Browser rendered its home screen (PID {pid}).")
+                    return
+            sleep(.5)
+        (directory / "browser-not-ready.png").write_bytes(adb("exec-out", "screencap", "-p", binary=True))
+        diagnose(BROWSER)
+        raise RuntimeError("Browser did not report a rendered home screen within 40 seconds.")
+
     def launch(package, activity):
         adb("shell", "am", "start", "-S", "-W", "-a", "android.intent.action.MAIN",
             "-c", "android.intent.category.LEANBACK_LAUNCHER", "-n", f"{package}/.{activity}")
         wait_for_window(package)
+        if package == BROWSER:
+            wait_for_browser()
 
     def capture(package, name):
         wait_for_window(package)
@@ -90,7 +110,7 @@ def capture_tv_screens(adb):
             sleep(delay)
             capture(package, filename)
 
-    start_and_capture(BROWSER, "MainActivity", "browser-search.png", 7)
+    start_and_capture(BROWSER, "MainActivity", "browser-search.png", 1.5)
     adb("shell", "input", "keyevent", "KEYCODE_DPAD_DOWN")
     # Search is wider than a single tile. Move to the left edge of the six-column row.
     for _ in range(5):

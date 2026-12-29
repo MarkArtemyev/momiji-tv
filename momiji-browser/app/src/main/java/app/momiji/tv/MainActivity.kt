@@ -7,6 +7,7 @@ import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.os.Message
@@ -34,6 +35,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.webkit.ScriptHandler
@@ -88,6 +90,8 @@ class MainActivity : Activity(), RemoteControl.Target {
     private var restoredTab: BrowserPage? = null
     private var clearBackStack = false
     private var readyForInput = false
+    private lateinit var launchScene: View
+    private val launchTimeout = Runnable { dismissLaunch() }
     private lateinit var cursor: CursorView
     private lateinit var progress: ProgressBar
     private lateinit var fullscreen: FrameLayout
@@ -165,6 +169,8 @@ class MainActivity : Activity(), RemoteControl.Target {
         Cosmetic.init(this)
 
         web = findViewById(R.id.web)
+        launchScene = findViewById(R.id.launch_scene)
+        if (savedInstanceState == null && externalUrl(intent) == null) showLaunch()
         webNetwork=WebNetworkBinding(web)
         profiles = BrowserProfileReader(this)
         playback = BrowserPlayback(this, web)
@@ -187,6 +193,29 @@ class MainActivity : Activity(), RemoteControl.Target {
 
         savedBrowser = savedInstanceState
         if (savedInstanceState == null) requested = intent
+    }
+
+    private fun showLaunch() {
+        launchScene.visibility = View.VISIBLE
+        launchScene.postDelayed(launchTimeout, 20000)
+        // Reuse the bundled landscape while WebView starts. Keep the temporary bitmap small.
+        filters.execute {
+            val options = BitmapFactory.Options().apply { inSampleSize = 2 }
+            val image = try {
+                assets.open("home/winter.webp").use { BitmapFactory.decodeStream(it, null, options) }
+            } catch (_: java.io.IOException) { null }
+            runOnUiThread {
+                if (webAlive && launchScene.visibility == View.VISIBLE)
+                    findViewById<ImageView>(R.id.launch_landscape).setImageBitmap(image)
+            }
+        }
+    }
+
+    private fun dismissLaunch() {
+        if (launchScene.visibility != View.VISIBLE) return
+        launchScene.removeCallbacks(launchTimeout)
+        launchScene.visibility = View.GONE
+        findViewById<ImageView>(R.id.launch_landscape).setImageDrawable(null)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -315,6 +344,7 @@ class MainActivity : Activity(), RemoteControl.Target {
     }
 
     override fun onDestroy() {
+        launchScene.removeCallbacks(launchTimeout)
         closeDrmPrompt()
         resetHeld()
         hint.removeCallbacks(hideHint)
@@ -836,10 +866,15 @@ class MainActivity : Activity(), RemoteControl.Target {
 
     private fun load(url: String) {
         if(!webAlive) return
+        if (url != HOME) dismissLaunch()
         val version=++navigationVersion
         webNetwork.apply { okay ->
             if(!webAlive || version!=navigationVersion) return@apply
-            if(!okay) { say("Этот WebView не поддерживает прокси или он недоступен. Отключи обход в настройках сети Momiji.",7000); return@apply }
+            if(!okay) {
+                dismissLaunch()
+                say("Этот WebView не поддерживает прокси или он недоступен. Отключи обход в настройках сети Momiji.",7000)
+                return@apply
+            }
             applySite(url)
             if(url == HOME || !adBlock) web.loadUrl(url)
             else filters.execute {
@@ -895,7 +930,18 @@ class MainActivity : Activity(), RemoteControl.Target {
             .put("tiles", Store.json(store.tiles))
             .put("engine", store.engine)
             .put("reducedMotion", !store.effects || getSystemService(ActivityManager::class.java).isLowRamDevice)
-        web.evaluateJavascript("window.momiji&&momiji.render($data)", null)
+        val epoch = pageEpoch
+        web.evaluateJavascript("window.momiji&&momiji.render($data);!!window.momiji") { rendered ->
+            if (rendered != "true" || !webAlive || epoch != pageEpoch || web.url != HOME) return@evaluateJavascript
+            if (launchScene.visibility != View.VISIBLE && !BuildConfig.DEBUG) return@evaluateJavascript
+            web.postVisualStateCallback(epoch, object : WebView.VisualStateCallback() {
+                override fun onComplete(requestId: Long) {
+                    if (!webAlive || requestId != pageEpoch || web.url != HOME) return
+                    dismissLaunch()
+                    if (BuildConfig.DEBUG) android.util.Log.d("MomijiStart", "Home ready")
+                }
+            })
+        }
     }
 
     private fun command(uri: Uri) {
@@ -1014,6 +1060,7 @@ class MainActivity : Activity(), RemoteControl.Target {
         }
         val navigation = isOk(code) || code in intArrayOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_TAB)
+        if (navigation && launchScene.visibility == View.VISIBLE) return true
         val keyboard = e.isFromSource(InputDevice.SOURCE_KEYBOARD) &&
             e.device?.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
         if (!up && navigation) setPointerMode(!keyboard && (customView != null || (!onHome && !store.focusMode)))
@@ -1152,7 +1199,10 @@ class MainActivity : Activity(), RemoteControl.Target {
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-            if (request.isForMainFrame) pageFailed = true
+            if (request.isForMainFrame) {
+                pageFailed = true
+                dismissLaunch()
+            }
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {

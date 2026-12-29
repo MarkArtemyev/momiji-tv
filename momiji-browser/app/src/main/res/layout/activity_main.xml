@@ -13,6 +13,52 @@
         android:focusableInTouchMode="true" />
 
     <FrameLayout
+        android:id="@+id/launch_scene"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/setup_bg"
+        android:clickable="true"
+        android:focusable="false"
+        android:importantForAccessibility="noHideDescendants"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/launch_landscape"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:alpha="0.78"
+            android:importantForAccessibility="no"
+            android:scaleType="centerCrop" />
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="start|center_vertical"
+            android:layout_marginStart="52dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="60dp"
+                android:layout_height="60dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_leaf" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:fontFamily="sans-serif-medium"
+                android:letterSpacing="-0.035"
+                android:shadowColor="#BD06172E"
+                android:shadowRadius="14"
+                android:text="@string/app_name"
+                android:textColor="@color/cream"
+                android:textSize="44sp" />
+        </LinearLayout>
+    </FrameLayout>
+
+    <FrameLayout
         android:id="@+id/fullscreen"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
