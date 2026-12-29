@@ -1,8 +1,16 @@
 # Testing and preview status
 
+## Winter build · Browser 0.3.3 and Home 0.4.3
+
+The [Android TV verification run](https://github.com/MarkArtemyev/momiji-tv/actions/runs/52564740146) builds both debug and release variants, runs lint, and exercises the debug apps on an Android TV 14 emulator at 1920 × 1080. It covers 39 core checks, 30 display checks, 13 web checks and 23 Home data checks. The browser also opens a local page and saves it to the active profile's recent sites and tabs.
+
+The CI screen capture waits for Browser to render its home page before sending D-pad input. Its screenshots cover search, a focused shortcut, the browser toolbar and the launcher. Physical TV performance still needs verification.
+
+## Previous preview
+
 The historical verification table below covers Home **0.4.1** and Browser **0.3.1**.
 
-## Verified locally
+### Verified locally
 
 | Area | Verification |
 | --- | --- |

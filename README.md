@@ -16,9 +16,9 @@ Momiji Home is an Android TV launcher with local profiles and customizable layou
 
 </div>
 
-<img src="docs/images/home.png" width="100%" alt="Momiji Home: centered app icons, local watch history, categories and a static landscape background">
+<img src="docs/images/browser.png" width="100%" alt="Momiji Browser with search, website shortcuts and a fox overlooking a moonlit mountain village">
 
-*Release preview captured in an Android 15 emulator. Installed apps and available content depend on the device.*
+*Browser 0.3.3 and Home 0.4.3 captured on a 1080p Android TV 14 emulator. Installed apps and available content vary by device.*
 
 ## One home, two companion apps
 
@@ -33,6 +33,8 @@ These versions describe this source tree. Check the tag on the [download page](h
 Both apps can run independently. Install the pair to share network settings and resume native playback from Home. Companion access requires matching APK signatures.
 
 ## Make the home screen yours
+
+![Momiji Home with app banners over the winter valley](docs/images/home.png)
 
 - Arrange, rename and hide applications; build your own categories and favorites.
 - Give each local profile its own layout, appearance, game shortcuts and playback history.
