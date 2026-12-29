@@ -43,7 +43,7 @@ class CinemaBackdrop(context: Context) : FrameLayout(context) {
     }
     private val caption = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(16),dp(48),dp(38),dp(40))
+        setPadding((resources.displayMetrics.widthPixels * .71f).toInt() + dp(16),dp(48),dp(38),dp(40))
         background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(0x00051121,0xdd051121.toInt(),0xff051121.toInt()))
     }
@@ -65,7 +65,7 @@ class CinemaBackdrop(context: Context) : FrameLayout(context) {
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         addView(art, LayoutParams(-1,-1))
-        addView(caption,LayoutParams((resources.displayMetrics.widthPixels*.29f).toInt(),-2,Gravity.END or Gravity.BOTTOM))
+        addView(caption,LayoutParams(-1,-2,Gravity.BOTTOM))
         clear()
     }
 
@@ -77,7 +77,8 @@ class CinemaBackdrop(context: Context) : FrameLayout(context) {
         current = record
         visibility = VISIBLE
         title.text = record.title
-        info.text = record.info.line
+        val facts = listOf(record.info.year, record.info.genre).filter(String::isNotBlank).joinToString("  ·  ")
+        info.text = listOf(record.info.episodeLabel, facts).filter(String::isNotBlank).joinToString("\n")
         description.text = record.info.description
         info.visibility = if (info.text.isEmpty()) GONE else VISIBLE
         description.visibility = if (description.text.isEmpty()) GONE else VISIBLE

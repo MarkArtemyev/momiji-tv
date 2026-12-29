@@ -26,6 +26,21 @@ fun movieChecks(test: (String, () -> Unit) -> Unit) {
             check(second(reject, auto = true, input = true) == Action.NONE)
         }
     }
+    test("late_home_authorization_rechecks_only_the_selected_movie") {
+        val radar = MovieRadar()
+        radar.handled(movie)
+        radar.handled(next)
+        radar.reconsider(movie.contentId)
+        check(radar.sample(current, movie, 1000, false, false) == Action.NONE)
+        check(radar.sample(current.copy(position=12.0), movie, 3000, false, false) == Action.OFFER)
+        // A canceled handoff must not consume the next valid sample.
+        check(radar.sample(current.copy(position=14.0), movie, 5000, false, false) == Action.OFFER)
+        radar.handled(movie)
+        check(radar.sample(current.copy(position=16.0), movie, 7000, false, false) == Action.NONE)
+        val other = current.copy(source=next.url)
+        radar.sample(other, next, 9000, false, false)
+        check(radar.sample(other.copy(position=12.0), next, 11000, false, false) == Action.NONE)
+    }
     test("auto_requires_opt_in_device_action_selection_and_exact_request") {
         check(second(current, auto = true, input = true) == Action.START)
         check(second(current, auto = false, input = true) == Action.OFFER)

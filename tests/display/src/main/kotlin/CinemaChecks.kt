@@ -3,6 +3,7 @@ import app.momiji.home.media.CinemaLibrary.Section
 import app.momiji.home.media.WatchRecord
 import app.momiji.home.media.CinemaInfo
 import app.momiji.tv.CinemaRoute
+import app.momiji.tv.MediaCatalog
 
 fun cinemaChecks(test: (String, () -> Unit) -> Unit) {
     val pageId = "1".repeat(64)
@@ -18,6 +19,25 @@ fun cinemaChecks(test: (String, () -> Unit) -> Unit) {
         check(!route.matches(first.page,two,"",0,0))
         check(!route.matches("https://other.example/",one,"",0,0))
         check(!CinemaRoute(first.page,"").matches(first.page,one,"",0,0))
+    }
+    test("home_can_resume_a_cached_same_origin_movie_without_a_repeated_get") {
+        val catalog = MediaCatalog()
+        val movie = MediaCatalog.Stream("https://www.film.example/play",null,"Film")
+        val route = CinemaRoute(first.page,movie.contentId)
+        catalog.capture(movie.url, direct = true)
+        check(!catalog.observedRequest(movie.url))
+        check(route.allowsSource(movie,catalog))
+        check(!route.allowsSource(movie.copy(url=movie.url+"?episode=2"),catalog))
+        val signed = movie.copy(url=movie.url+"?token=changed")
+        check(!route.allowsSource(signed,catalog))
+        val cdn = movie.copy(url="https://cdn.example/play")
+        check(!CinemaRoute(first.page,cdn.contentId).allowsSource(cdn,catalog))
+        catalog.capture(signed.url)
+        check(route.allowsSource(signed,catalog))
+        val next = requireNotNull(CinemaRoute.next(first.page,"https://www.film.example/2","Север",1,1))
+        check(!next.allowsSource(signed,catalog))
+        catalog.capture(signed.url, mapOf("Sec-Fetch-Dest" to "video"))
+        check(next.allowsSource(signed,catalog))
     }
     test("next_episode_requires_the_same_show_season_and_origin") {
         val url = "https://www.film.example/watch/2"

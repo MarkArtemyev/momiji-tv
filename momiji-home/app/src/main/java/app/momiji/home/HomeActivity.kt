@@ -681,6 +681,7 @@ class HomeActivity : Activity() {
     private fun watchTile(item: CinemaLibrary.Item, profile: HomeProfile): HomeTileView {
         val record = item.record
         return makeTile(item.title, item.subtitle, "watch", profile.accent, "watch:${record.id}").apply {
+            episodeLabel = record.info.episodeLabel
             progress = item.progress
             completed = record.completed
             badge = item.site

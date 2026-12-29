@@ -252,6 +252,7 @@ class MainActivity : Activity(), RemoteControl.Target {
                 putString("ticket",token); putString("contentId",content); putString("page",url)
             }
             profiles.cinema("launch",session?.scope,data) { ok ->
+                if (BuildConfig.DEBUG) android.util.Log.d("MomijiPlayer", "Home ticket approved=$ok")
                 if (ok && serial == requestNumber && resumed && !toolbarOpen && !handingOff)
                     armRoute(CinemaRoute(url,content), epoch)
             }
@@ -264,9 +265,9 @@ class MainActivity : Activity(), RemoteControl.Target {
     }
 
     private fun armRoute(route: CinemaRoute, previousEpoch: Long) {
-        if (route.page == web.url && route.content == suggested?.contentId && pageEpoch > previousEpoch) {
-            dismissOffer()
-            radar.reset()
+        if (route.content.isNotEmpty() && route.page == web.url && pageEpoch > previousEpoch) {
+            if (route.content == suggested?.contentId) dismissOffer()
+            radar.reconsider(route.content)
         }
         fastRoute = route
         routeUntil = SystemClock.elapsedRealtime() + 25_000
@@ -795,9 +796,10 @@ class MainActivity : Activity(), RemoteControl.Target {
             SystemClock.elapsedRealtime() < routeUntil && pageEpoch > routeAfterEpoch &&
                 it.matches(web.url, stream.contentId, report.details?.optString("series").orEmpty(),
                     report.details?.optInt("season") ?: 0, report.details?.optInt("episode") ?: 0) &&
-                (media.observedVideo(stream.url) || it.content.isNotEmpty() && media.observedRequest(stream.url))
+                it.allowsSource(stream, media)
         }
         if (decision != MovieRadar.Action.NONE && route != null) {
+            if (BuildConfig.DEBUG) android.util.Log.d("MomijiPlayer", "Cinema handoff requested, GET=${media.observedRequest(stream.url)}")
             playMovie(report, automatic = true, route = route)
             return
         }
@@ -805,6 +807,7 @@ class MainActivity : Activity(), RemoteControl.Target {
             MovieRadar.Action.NONE -> return
             MovieRadar.Action.START -> playMovie(report, automatic = true)
             MovieRadar.Action.OFFER -> {
+                radar.handled(stream)
                 val minutes = video.duration.toInt() / 60
                 val length = if (minutes < 60) getString(R.string.movie_minutes, minutes)
                     else getString(R.string.movie_hours, minutes / 60, minutes % 60)

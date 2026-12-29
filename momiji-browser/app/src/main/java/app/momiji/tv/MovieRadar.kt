@@ -41,6 +41,11 @@ class MovieRadar {
 
     fun interacted(now: Long) { inputAt = now }
 
+    // Home authorization may arrive after the ordinary offer has already disappeared.
+    fun reconsider(contentId: String) {
+        if (handled.remove(contentId)) suspendSampling()
+    }
+
     fun handled(stream: MediaCatalog.Stream) {
         handled.add(stream.contentId)
         if (handled.size > 32) handled.remove(handled.first())
@@ -57,7 +62,8 @@ class MovieRadar {
             video.position - last.position !in 0.2..(elapsed * 0.004 + 1) ||
             stream.contentId in handled) return Action.NONE
 
-        handled(stream)
+        // Consume the decision only when the offer is shown or the player actually opens.
+        // A fresh WebView report can invalidate a pending handoff before either happens.
         // Page reports are untrusted. Automatic switching also needs a recent device
         // action and the exact media GET observed by WebView, never just a DOM URL.
         val recentInput = inputAt?.let { now - it in 0..12000 } == true

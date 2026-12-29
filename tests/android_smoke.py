@@ -231,6 +231,9 @@ def check_movie(adb, page, movie_loaded):
                 return
             sleep(.4)
         capture_screen(adb, "movie-failure.png")
+        for line in sorted(events):
+            if any(label in line for label in ("Home ticket approved=", "Cinema handoff requested", "Movie offered")):
+                print(line.rpartition(":")[2].strip())
         raise RuntimeError("Missing movie playback event: " + message)
 
     wait_for("Movie offered")

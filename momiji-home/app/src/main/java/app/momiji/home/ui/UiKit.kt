@@ -302,6 +302,7 @@ class HomeTileView(context: Context, private val winter: Boolean = false) : View
         translationZ = if (highlighted) dp(2f) else 0f
         invalidate()
     }
+    var episodeLabel = ""
     private val watchSubtitle: String
         get() = subtitle.ifBlank { if (completed) "Просмотрено" else "Продолжить" }
 
@@ -477,7 +478,13 @@ class HomeTileView(context: Context, private val winter: Boolean = false) : View
             if (timing.measureText(time) > available) timing.typeface = Typeface.create("sans-serif-condensed", Typeface.NORMAL)
             time = TextUtils.ellipsize(time, timing, available.toFloat(), TextUtils.TruncateAt.MIDDLE).toString()
 
-            val text = title.replace('\n', ' ').replace('\r', ' ')
+            val flat = title.replace('\n', ' ').replace('\r', ' ')
+            val text = if (episodeLabel.isNotBlank() && flat.endsWith("  ·  $episodeLabel")) {
+                heading.textSize = dp(if (largeText) 16f else 14f)
+                val series = flat.removeSuffix("  ·  $episodeLabel")
+                if (heading.measureText(series) <= available && heading.measureText(episodeLabel) <= available)
+                    "$series\n$episodeLabel" else flat
+            } else flat
             val titleHeight = height - dp(67f)
             heading.typeface = titlePaint.typeface
             for (size in (if (largeText) 18 downTo 16 else 16 downTo 14)) {
