@@ -497,7 +497,12 @@ class PlayerActivity : Activity(), RemoteControl.Target {
             }
             if (optionsDialog === dialog) { optionsDialog = null; attachCursor(root) }
         }
-        dialog.setOnKeyListener { _, key, _ ->
+        dialog.setOnKeyListener { _, key, event ->
+            if (nextEpisodeDialog === dialog && (key == KeyEvent.KEYCODE_MEDIA_PAUSE ||
+                key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || key == KeyEvent.KEYCODE_MEDIA_STOP)) {
+                if (event.action == KeyEvent.ACTION_DOWN) stopCountdown()
+                return@setOnKeyListener true
+            }
             if (navigationKey(key)) { pointerActive = false; cursor.hideNow() }
             false
         }

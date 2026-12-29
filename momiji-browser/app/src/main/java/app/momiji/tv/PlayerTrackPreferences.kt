@@ -104,8 +104,14 @@ class PlayerTrackPreferences(context: Context, private val site: String?) {
             builder.clearOverridesOfType(kind.type).setTrackTypeDisabled(kind.type, off)
             if (off) continue
             val available = choices(tracks, kind)
-            val pick = PlayerPreferencePolicy.choose(kind, hint, available.map { it.hint }) ?: continue
-            builder.setOverrideForType(available[pick].asOverride())
+            // Two video renditions can have the same size, rate and FPS but different
+            // codecs. Preserve the exact button chosen while that track is present.
+            val existing = available.firstOrNull {
+                it.hint == hint && it.asOverride() in before.overrides.values
+            }
+            val selected = existing ?: PlayerPreferencePolicy.choose(kind, hint, available.map { it.hint })
+                ?.let { available[it] } ?: continue
+            builder.setOverrideForType(selected.asOverride())
         }
         val next = builder.build()
         if (next != before) p.trackSelectionParameters = next

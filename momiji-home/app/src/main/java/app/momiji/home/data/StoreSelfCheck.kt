@@ -325,9 +325,12 @@ object StoreSelfCheck {
                     val bookmark = history.list(main.id,false).single()
                     check(bookmark.later && history.list(main.id).isEmpty())
                     check(!history.setCompleted(bookmark,true))
+                    val otherEpisode = android.os.Bundle(data).apply { putInt("episode",3) }
+                    history.save(main.id,"Остров",page,0,0,details=otherEpisode,later=true)
                     history.save(main.id,"Маяк",page,100_000,900_000,contentId = id)
                     history.save(main.id,"Маяк",page,120_000,900_000,contentId = id)
-                    val episode = history.list(main.id,false).single()
+                    val episode = history.list(main.id).single()
+                    check(history.list(main.id,false).single { it.later }.info.episode == 3)
                     check(!episode.later && episode.info.series=="Север" && episode.info.episode==2)
                     check(!history.removeIfCurrent(bookmark))
                     history.clear(main.id)

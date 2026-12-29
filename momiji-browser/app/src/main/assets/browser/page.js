@@ -479,7 +479,9 @@
       const season = number(obj.partOfSeason?.seasonNumber || obj.seasonNumber, 999) || parts.season;
       const episode = number(obj.episodeNumber, 99999) || parts.episode;
       const show = obj.partOfSeries || obj.partOfSeason?.partOfSeries || obj.partOfTVSeries;
-      const series = clean(show?.name || show, 100) || (episode ? clean(title.split(/(?:\bS\d+\s*E\d+|\b\d+x\d+|(?:сезон|серия|эпизод|season|episode)\s*\d+|\d+\s*(?:сезон|серия))/i)[0].replace(/[\s,|:—–\-(]+$/, ''), 100) : '');
+      const marker = /(?:\bS\d+\s*E\d+|\b\d+x\d+|(?:сезон|серия|эпизод|season|episode)\s*\d+|\d+\s*(?:сезон|серия))/i;
+      const titled = [pageTitle, title].find(t => marker.test(t)) || '';
+      const series = clean(show?.name || show, 100) || (episode ? clean(titled.split(marker)[0].replace(/[\s,·|:—–\-(]+$/, ''), 100) : '');
       const year = clean(obj.datePublished || meta('video:release_date')).match(/^(18\d{2}|19\d{2}|20\d{2})/)?.[0] || '';
       const genre = clean(Array.isArray(obj.genre) ? obj.genre.slice(0, 3).filter(g => typeof g === 'string').join(' · ') : obj.genre || meta('video:tag'), 70);
       const img = Array.isArray(obj.image) ? obj.image[0] : obj.image;

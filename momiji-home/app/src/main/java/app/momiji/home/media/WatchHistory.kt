@@ -94,15 +94,24 @@ class WatchHistory(context: Context, name: String = "watch-history.db") : SQLite
             values.put("updated", nextUpdate(db, profileId))
             // Preserve previously stored metadata and artwork on subsequent position-only writes.
             if (!later) {
-                val saved = arrayOf(profileId, "later-$progressKey", "later-" + key(page))
-                val where = "profile=? AND id IN (?,?) AND later=1"
-                db.query("progress", arrayOf("meta","art"), where, saved, null,null,"updated DESC","1").use { row ->
-                    if (row.moveToFirst()) {
-                        if (!values.containsKey("meta") && !row.isNull(0)) values.put("meta", row.getString(0))
-                        if (!values.containsKey("art") && !row.isNull(1)) values.put("art", row.getBlob(1))
+                val exact = "later-$progressKey"
+                val wholePage = "later-" + progressKey.substringBefore(':')
+                val saved = arrayOf(profileId, exact, wholePage)
+                val promoted = db.query("progress", arrayOf("id","meta","art"),
+                    "profile=? AND id IN (?,?) AND later=1", saved, null,null,"length(id) DESC","1").use { row ->
+                    if (!row.moveToFirst()) return@use null
+                    val chosen = row.getString(0)
+                    if (chosen != exact) {
+                        val info = CinemaData.read(row.getString(1))
+                        val now = CinemaData.read(values.getAsString("meta"))
+                        if (info.episode != 0 && (info.episode != now.episode || info.season != now.season ||
+                            !info.series.equals(now.series, true))) return@use null
                     }
+                    if (!values.containsKey("meta") && !row.isNull(1)) values.put("meta", row.getString(1))
+                    if (!values.containsKey("art") && !row.isNull(2)) values.put("art", row.getBlob(2))
+                    chosen
                 }
-                db.delete("progress", where, saved)
+                if (promoted != null) db.delete("progress","profile=? AND id=?",arrayOf(profileId,promoted))
             }
             if (db.update("progress", values, "profile=? AND id=?", arrayOf(profileId,id)) == 0)
                 db.insertOrThrow("progress", null, values)
@@ -187,6 +196,7 @@ class HomeHistoryProvider : ContentProvider() {
                 require(store.activeProfile().id == profile)
                 history.save(profile, data.getString("title").orEmpty(), page, 0, 0, contentId = contentId,
                     details = data.getBundle("details"), later = true)
+                if (store.profiles().none { it.id == profile }) { history.clear(profile); throw IllegalArgumentException("Профиль удалён") }
                 Bundle().apply { putBoolean("ok",true) }
             }
             "lookup" -> Bundle().apply {

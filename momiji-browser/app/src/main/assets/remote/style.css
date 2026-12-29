@@ -63,6 +63,7 @@ nav button { background: #0a1c33a6; }
 #timeline { width: 100%; margin: 0; accent-color: var(--red); height: 28px; cursor: pointer; touch-action: pan-y; }
 #tracks { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 #tracks button, .scroll button { background: #142c47; font-size: 14px; }
+@media (hover: hover) { #tracks button:not(:disabled):hover { background: var(--ice); color: var(--ink); } }
 #tracks button:active, .scroll button:active { background: var(--ice); color: var(--ink); }
 #episode button { padding: 8px 10px; }
 #episode .accent { flex: 1.5; }
